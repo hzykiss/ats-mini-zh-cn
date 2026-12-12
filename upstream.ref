@@ -1,0 +1,3 @@
+# 最后验证过的上游基线（SHA / tag / 分支都行）。
+# 上游发新版后：改成新的 tag 或 SHA，重新打补丁，然后 `git tag vX.YY && git push --tags`。
+9c1ab6c9009ff2fb3ea2c8381fd7afe9c42760e3

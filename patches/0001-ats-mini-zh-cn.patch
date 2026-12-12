@@ -1,5 +1,5 @@
 diff --git a/ats-mini/Common.h b/ats-mini/Common.h
-index ef9488f..6ed8af5 100644
+index ef9488f..0bd3806 100644
 --- a/ats-mini/Common.h
 +++ b/ats-mini/Common.h
 @@ -4,6 +4,7 @@
@@ -10,7 +10,26 @@ index ef9488f..6ed8af5 100644
  #include <SI4735-fixed.h>
  
  static constexpr uint16_t DISPLAY_WIDTH  = 320;
-@@ -189,7 +190,7 @@ typedef struct
+@@ -21,12 +22,17 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
+ #define RECEIVER_NAME  "ATS-Mini"
+ #define FIRMWARE_URL   "https://github.com/esp32-si4732/ats-mini"
+ #define MANUAL_URL     "https://esp32-si4732.github.io/ats-mini/manual.html"
++// 汉化版：固件更新只从本项目的 Release 获取，避免误升级成上游英文固件。
++// 需要换发布源（例如自己的公开镜像）时，改这一行或用 -DOTA_BASE_URL="..." 覆盖。
++#ifndef OTA_BASE_URL
++#define OTA_BASE_URL   "https://github.com/hzykiss/ats-mini-zh-cn"
++#endif
+ #define AUTHORS_LINE1  "Authors: PU2CLR (Ricardo Caratti),"
+ #define AUTHORS_LINE2  "Volos Projects, Ralph Xavier, Sunnygold,"
+ #define AUTHORS_LINE3  "Goshante, G8PTN (Dave), R9UCL (Max Arnold),"
+ #define AUTHORS_LINE4  "Marat Fayzullin"
+ 
+-#define VER_APP        250  // Firmware version
++#define VER_APP        300  // Firmware version (zh fork; OTA 需要大于已装版本才能提示更新)
+ #define VER_OTA          1  // OTA compatibility; bump when a full USB flash is required
+ #define VER_SETTINGS    71  // Settings version
+ #define VER_MEMORIES    71  // Memories version
+@@ -189,7 +195,7 @@ typedef struct
  //
  
  extern SI4735_fixed rx;
@@ -19,7 +38,7 @@ index ef9488f..6ed8af5 100644
  extern LGFX tft;
  
  extern bool pushAndRotate;
-@@ -206,6 +207,11 @@ extern uint16_t currentBrt;
+@@ -206,6 +212,11 @@ extern uint16_t currentBrt;
  extern uint16_t currentSleep;
  extern uint8_t sleepModeIdx;
  extern bool zoomMenu;
@@ -764,6 +783,37 @@ index 666454e..915cda9 100644
  
  // UI Layouts
  #define UI_DEFAULT  0
+diff --git a/ats-mini/Ota.cpp b/ats-mini/Ota.cpp
+index 7c1180c..b15d0cf 100644
+--- a/ats-mini/Ota.cpp
++++ b/ats-mini/Ota.cpp
+@@ -243,7 +243,7 @@ static bool otaDownloadLatest(bool install)
+   http.setUserAgent(getUserAgent());
+ 
+   // The latest-release redirect provides the tag without downloading JSON/HTML.
+-  if(!http.begin(client, FIRMWARE_URL "/releases/latest"))
++  if(!http.begin(client, OTA_BASE_URL "/releases/latest"))
+     return otaFail("Unable to connect to GitHub.");
+   int code = http.sendRequest("HEAD");
+   String location = http.getLocation();
+@@ -251,7 +251,7 @@ static bool otaDownloadLatest(bool install)
+ 
+   if(consumeAbortPending()) return otaFail("Update canceled.");
+ 
+-  const String tagPrefix = FIRMWARE_URL "/releases/tag/";
++  const String tagPrefix = OTA_BASE_URL "/releases/tag/";
+   if((code != 302 && code != 301) || !location.startsWith(tagPrefix))
+     return otaFail("Unable to find the latest release.");
+ 
+@@ -271,7 +271,7 @@ static bool otaDownloadLatest(bool install)
+     ota.resultPending = true;
+     return true;
+   }
+-  String url = String(FIRMWARE_URL) + "/releases/download/" + tag +
++  String url = String(OTA_BASE_URL) + "/releases/download/" + tag +
+                "/ats-mini-" + tag + "-" + otaVariantNames[otaMetadata.variant] + "-ota.bin";
+ 
+   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
 diff --git a/ats-mini/Storage.cpp b/ats-mini/Storage.cpp
 index 1ef7025..73f0685 100644
 --- a/ats-mini/Storage.cpp
@@ -793,6 +843,19 @@ index 1ef7025..73f0685 100644
      rdsModeIdx     = prefs.getUChar("RDSMode", rdsModeIdx);     // RDS mode
      sleepModeIdx   = prefs.getUChar("SleepMode", sleepModeIdx); // Sleep mode
      zoomMenu       = prefs.getUChar("ZoomMenu", zoomMenu);      // TRUE: Zoom menu
+diff --git a/ats-mini/Utils.cpp b/ats-mini/Utils.cpp
+index 787a61e..51ed28c 100644
+--- a/ats-mini/Utils.cpp
++++ b/ats-mini/Utils.cpp
+@@ -120,7 +120,7 @@ const char *getVersion(bool shorter)
+ {
+   static char versionString[35] = "\0";
+ 
+-  sprintf(versionString, "%s%sv%1.1d.%2.2d %s",
++  sprintf(versionString, "%s%sv%1.1d.%2.2d-zh %s",
+     shorter ? "" : RECEIVER_NAME,
+     shorter ? "" : " ",
+     VER_APP / 100,
 diff --git a/ats-mini/ats-mini.ino b/ats-mini/ats-mini.ino
 index 694f988..bcfe10c 100644
 --- a/ats-mini/ats-mini.ino

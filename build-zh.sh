@@ -6,6 +6,8 @@
 #   REF=v2.51 ./build-zh.sh        # a specific tag/branch
 #   PROFILE=esp32s3-qspi ./build-zh.sh
 #   DEPS=1 ./build-zh.sh           # also install the arduino core + libs
+#   OTA_BASE_URL=https://github.com/you/mirror ./build-zh.sh
+#                                  # point the in-firmware updater elsewhere
 #
 # Requirements: git, arduino-cli (>= 1.x). The esp32 core and the libraries
 # from ats-mini/sketch.yaml must be installed (DEPS=1 does it for you; it
@@ -20,6 +22,7 @@ DIST=${DIST:-$here/dist}
 PROFILE=${PROFILE:-esp32s3-ospi}
 UPSTREAM=${UPSTREAM:-https://github.com/esp32-si4732/ats-mini.git}
 DEPS=${DEPS:-0}
+OTA_BASE_URL=${OTA_BASE_URL:-}
 
 # FQBNs from ats-mini/sketch.yaml (keep in sync if upstream changes them).
 case "$PROFILE" in
@@ -69,6 +72,15 @@ for p in "${patches[@]}"; do
 done
 shopt -u nullglob
 
+# 2b. Optional: override the in-firmware update source (Common.h OTA_BASE_URL).
+if [ -n "$OTA_BASE_URL" ]; then
+  echo "==> OTA source: $OTA_BASE_URL"
+  sed -i "s|^#define OTA_BASE_URL .*|#define OTA_BASE_URL   \"$OTA_BASE_URL\"|" \
+    "$SRC/ats-mini/Common.h"
+  grep -q "\"$OTA_BASE_URL\"" "$SRC/ats-mini/Common.h" || {
+    echo "failed to override OTA_BASE_URL" >&2; exit 1; }
+fi
+
 # 3. Keep the generated translation table in sync when python3 is available.
 if command -v python3 >/dev/null && [ -f "$SRC/ats-mini/i18n/gen_table.py" ]; then
   python3 "$SRC/ats-mini/i18n/gen_table.py" --check
@@ -85,8 +97,21 @@ arduino-cli compile --jobs 8 --fqbn "$FQBN" \
 bin=$WORK/out/ats-mini.ino.bin
 [ -f "$bin" ] || { echo "build produced no ats-mini.ino.bin" >&2; exit 1; }
 
-suffix=""
-[ "$PROFILE" != "esp32s3-ospi" ] && suffix="-$PROFILE"
-out=$DIST/ats-mini-zh-cn-${version}${suffix}.bin
+case "$PROFILE" in
+  esp32s3-ospi) variant=ospi ;;
+  esp32s3-qspi) variant=qspi ;;
+  *)            variant=$PROFILE ;;
+esac
+
+# Name the artifact after the version baked into the image (VER_APP), not after
+# `git describe`, so the file name matches the release tag the device compares.
+appver=$(python3 "$here/tools/check-ota-metadata.py" "$bin" --print-version 2>/dev/null || true)
+if [ -z "$appver" ]; then
+  appver=$version
+  echo "warning: could not read OTA metadata, naming by git describe ($appver)" >&2
+fi
+echo "==> upstream $version, firmware $appver, variant $variant"
+
+out=$DIST/ats-mini-zh-cn-${appver}-${variant}.bin
 cp "$bin" "$out"
 printf '==> %s (%s bytes)\n' "$out" "$(stat -c%s "$out" 2>/dev/null || stat -f%z "$out")"

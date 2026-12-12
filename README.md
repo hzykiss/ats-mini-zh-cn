@@ -5,7 +5,10 @@
 
 ```
 patches/0001-ats-mini-zh-cn.patch   # 唯一需要维护的补丁
-build-zh.sh                         # 拉最新上游 → 打补丁 → 编译 → dist/*.bin
+build-zh.sh                         # 拉上游 → 打补丁 → 编译 → dist/*.bin
+upstream.ref                        # 补丁基于哪个上游提交（CI 也用它）
+tools/check-ota-metadata.py         # 校验镜像里的 OTA 版本/变体
+.github/workflows/build.yml         # CI：编译两种屏 + 打 tag 自动发 Release
 dist/                               # 编译产物
 work/                               # 上游源码与中间文件（可删）
 ```
@@ -19,9 +22,13 @@ DEPS=1 ./build-zh.sh                # 首次：装依赖并编译
 ./build-zh.sh                       # 之后：跟随上游 main
 REF=v2.51 ./build-zh.sh             # 指定 tag
 PROFILE=esp32s3-qspi ./build-zh.sh  # QSPI 屏版本（默认 OSPI）
+OTA_BASE_URL=https://github.com/you/ats-mini-zh-cn-mirror ./build-zh.sh
+                                    # 改固件里的更新源（见“固件更新”一节）
 ```
 
-产物：`dist/ats-mini-zh-cn-<版本>.bin`（当前 2,707,072 字节，app 分区 3 MiB，余量约 430 KB）。
+产物：`dist/ats-mini-zh-cn-<固件版本>-<ospi|qspi>.bin`（v3.00：OSPI 2,707,120 字节 /
+QSPI 2,704,864 字节；app 分区 3 MiB，余量约 430 KB）。版本号取自镜像里的 OTA 元数据
+（`VER_APP`），不是 `git describe`，这样文件名与设备比较的 Release tag 一致。
 
 刷写（任选其一）：
 
@@ -55,6 +62,59 @@ git -C work/ats-mini diff --binary > patches/0001-ats-mini-zh-cn.patch
 
 如果上游改了字符串，`git apply` 会报冲突；按提示改 `zh_CN.tsv` 的 key 或补丁上下文即可。
 未翻译/未命中的字符串自动回退英文，不会出现空白。
+
+上游发新版后同步基线：
+
+```bash
+echo <新的 tag 或 SHA> > upstream.ref      # 例如 v2.51
+./build-zh.sh                              # 先确认补丁能打上、能编过
+# 需要发版时再递增补丁里的 VER_APP（见下节），然后
+git tag v3.01 && git push --tags           # 触发 CI 出 Release
+```
+
+## 固件更新（OTA）与版本号
+
+汉化版**不会**去上游取更新（否则一点“更新”就被刷回英文）。设备端
+「设置 → 更新固件」的行为改由 `ats-mini/Common.h` 的 `OTA_BASE_URL` 决定：
+
+```c
+#ifndef OTA_BASE_URL
+#define OTA_BASE_URL   "https://github.com/hzykiss/ats-mini-zh-cn"   // 本仓库的 Release
+#endif
+```
+
+- 检查更新：`HEAD <OTA_BASE_URL>/releases/latest` → 302 到 `/releases/tag/<tag>`，
+  从地址里取 tag（必须是 `vM.mm`，且只有 `M*100+mm > VER_APP` 才会提示更新）；
+- 下载：`<OTA_BASE_URL>/releases/download/<tag>/ats-mini-<tag>-<变体>-ota.bin`
+  （变体取自镜像里的 OTA 元数据：`ospi` / `qspi` / `lilygo-t-embed`）。
+
+所以发布时必须让资产名严格对上：`ats-mini-v3.01-ospi-ota.bin`、`-qspi-ota.bin`。
+CI 已经按这个规则命名，并用 `tools/check-ota-metadata.py` 校验 tag 与镜像里的
+`VER_APP`、变体是否一致（不一致直接失败，避免发出去没人能更新）。
+
+**版本号方案**：汉化版用自己的版本线，补丁里 `#define VER_APP 300`（显示 `v3.00-zh`，
+对应上游 v2.50 基线）。每次发版把 `VER_APP` 递增（301 → `v3.01`），保证大于已装版本；
+不要退回上游的 2.xx，否则设备永远认为“已是最新”。
+
+> ⚠️ **私有仓库的限制**：GitHub 私有仓库的 Release 匿名取不到（设备没有 token）。
+> 仓库保持私有时，“检查更新”只会报「找不到最新版本。」（不会误刷英文），
+> 想真正用 OTA 两条路：① 仓库改公开（`gh repo edit --visibility public`）；
+> ② 建一个**只放二进制**的公开仓库，设 CI 变量 `RELEASE_REPO`（例如
+> `hzykiss/ats-mini-zh-cn-releases`）+ 密钥 `RELEASE_TOKEN`（对该仓库有 contents:write），
+> 并用 `OTA_BASE_URL=https://github.com/<那个仓库>` 编译（或直接改 `Common.h` 里那一行）。
+> 改用别的发布源时记得它就是这里编译进去的那串地址。
+
+## 自动构建（GitHub Actions）
+
+`.github/workflows/build.yml`：
+
+- `push main` / `pull_request` / 手动触发：拉 `upstream.ref` 指定的上游提交 → 打补丁 →
+  校验翻译表 → 编译 **OSPI 和 QSPI 两个变体** → 校验 OTA 元数据 → 上传
+  `ats-mini.ino.bin`（OTA 镜像）与 `bootloader/partitions/boot_app0/merged.bin`（USB 刷机件）；
+- `push tag v*`：额外创建 Release，资产为
+  `ats-mini-<tag>-ospi-ota.bin`、`ats-mini-<tag>-qspi-ota.bin` 以及两个 `*-flash.zip`。
+  这就是设备端“检查更新”下载的东西。
+- 手动触发时可填 `upstream_ref`（临时换基线）和 `ota_base_url`（临时换更新源）。
 
 ## 语言切换（设置 → 语言 / Language）
 
@@ -113,7 +173,9 @@ git -C work/ats-mini diff --binary > patches/0001-ats-mini-zh-cn.patch
 | `ats-mini/Localization.cpp` | 查表（二分）+ 动态串规则 + 按字号选 CJK 字体 |
 | `ats-mini/LocalizationTable.h` | 由 `i18n/gen_table.py` 从 TSV 生成，勿手改 |
 | `ats-mini/i18n/zh_CN.tsv` | **翻译源文件**（英文<TAB>中文） |
-| `ats-mini/Common.h` | `extern LGFX_Sprite spr;` → `extern ZhSprite spr;`；`LANG_EN/LANG_ZH` |
+| `ats-mini/Common.h` | `extern LGFX_Sprite spr;` → `extern ZhSprite spr;`；`LANG_EN/LANG_ZH`；`OTA_BASE_URL`；`VER_APP` 300 |
+| `ats-mini/Ota.cpp` | 检查更新 / 取 tag / 下载地址改用 `OTA_BASE_URL`（不再连上游） |
+| `ats-mini/Utils.cpp` | 版本串加 `-zh` 后缀（`v3.00-zh`），和上游固件一眼可分 |
 | `ats-mini/ats-mini.ino` | sprite 实例类型；`languageIdx` 默认值；5 条启动早期错误文案 |
 | `ats-mini/Menu.h` / `Menu.cpp` | 设置菜单第一项「语言」、`doLanguage()`/`drawLanguage()` |
 | `ats-mini/Storage.cpp` | 语言设置的 NVS 读写（`Language`），加载后同步 `zhSetActive()` |
@@ -148,6 +210,10 @@ git -C work/ats-mini diff --binary > patches/0001-ats-mini-zh-cn.patch
 - 若上游把某个字符串改成运行时拼接（原先的固定串消失），该条会回退英文；
   动态串（`Memory 01`、`Failed: …`、OTA 进度等）在 `Localization.cpp` 里按前缀规则处理。
 - 翻译表未命中的串一律显示英文，不会崩。
+- 更新源已指向本仓库；私有仓库的 Release 设备取不到（见「固件更新（OTA）」一节的说明），
+  这时“检查更新”只会提示找不到最新版本，不会误刷成英文。
+- 汉化版版本号是独立版本线（v3.00 起，显示 `v3.00-zh`），与上游 v2.xx 不同；这是为了让
+  设备能区分“已装版本”和“我们的新发布”，并不是上游版本。
 
 ## 许可
 

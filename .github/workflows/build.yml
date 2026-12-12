@@ -1,0 +1,188 @@
+name: Build
+
+# 每次 push / PR 都编译两种屏幕（OSPI/QSPI），并校验翻译表与 OTA 元数据；
+# 打 vX.YY tag 时自动创建 Release，附带设备 OTA 需要的两个资产：
+#   ats-mini-<tag>-ospi-ota.bin
+#   ats-mini-<tag>-qspi-ota.bin
+# 固件里 OTA_BASE_URL 指向本仓库，所以设备“检查更新”就是从这些 Release 取包。
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 上游 ref（留空则用 upstream.ref 里的 SHA）
+        type: string
+        required: false
+      ota_base_url:
+        description: 覆盖固件里的更新源（默认用补丁里的本仓库地址）
+        type: string
+        required: false
+
+env:
+  UPSTREAM_URL: https://github.com/esp32-si4732/ats-mini.git
+  CORE_VERSION: 3.3.13
+  ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+
+jobs:
+  build:
+    name: build ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - variant: ospi
+            psram: opi
+          - variant: qspi
+            psram: enabled
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve upstream ref
+        id: upstream
+        run: |
+          ref="${{ github.event.inputs.upstream_ref }}"
+          [ -n "$ref" ] || ref="$(tr -d '\r\n' < upstream.ref)"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "upstream ref: $ref"
+
+      - name: Fetch upstream and apply patches
+        run: |
+          git init -q upstream
+          git -C upstream remote add origin "$UPSTREAM_URL"
+          git -C upstream fetch --depth 1 origin "${{ steps.upstream.outputs.ref }}"
+          git -C upstream -c advice.detachedHead=false checkout -q FETCH_HEAD
+          echo "upstream HEAD: $(git -C upstream rev-parse --short HEAD)"
+          shopt -s nullglob
+          patches=(patches/*.patch)
+          [ ${#patches[@]} -gt 0 ] || { echo "no patches found"; exit 1; }
+          for p in "${patches[@]}"; do
+            echo "applying $p"
+            git -C upstream apply --whitespace=nowarn "$p"
+          done
+
+      - name: Override OTA source
+        if: ${{ github.event.inputs.ota_base_url != '' }}
+        run: |
+          url="${{ github.event.inputs.ota_base_url }}"
+          sed -i "s|^#define OTA_BASE_URL .*|#define OTA_BASE_URL   \"$url\"|" upstream/ats-mini/Common.h
+          grep -F "$url" upstream/ats-mini/Common.h
+
+      - name: Check translation table
+        run: python3 upstream/ats-mini/i18n/gen_table.py --check
+
+      - name: Install arduino-cli
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install esp32 core and libraries
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install "esp32:esp32@$CORE_VERSION" --additional-urls "$ESP32_INDEX"
+          arduino-cli lib install "LovyanGFX@1.3.0" "PU2CLR SI4735@2.1.8" \
+            "Async TCP@3.6.1" "ESP Async WebServer@3.12.1"
+
+      - name: Compile ${{ matrix.variant }}
+        run: |
+          arduino-cli compile --jobs 8 \
+            --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PSRAM=${{ matrix.psram }},CPUFreq=80,USBMode=hwcdc,FlashMode=qio,PartitionScheme=custom,DebugLevel=none" \
+            --build-path "build-${{ matrix.variant }}" \
+            --output-dir "out-${{ matrix.variant }}" \
+            upstream/ats-mini
+
+      - name: Check OTA metadata
+        run: |
+          python3 tools/check-ota-metadata.py "out-${{ matrix.variant }}/ats-mini.ino.bin" \
+            --variant "${{ matrix.variant }}"
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            python3 tools/check-ota-metadata.py "out-${{ matrix.variant }}/ats-mini.ino.bin" \
+              --expect-tag "${GITHUB_REF_NAME}"
+          fi
+
+      - name: Upload OTA image
+        uses: actions/upload-artifact@v7
+        with:
+          name: ota-${{ matrix.variant }}
+          path: out-${{ matrix.variant }}/ats-mini.ino.bin
+          if-no-files-found: error
+
+      - name: Upload flashing images
+        uses: actions/upload-artifact@v7
+        with:
+          name: flash-${{ matrix.variant }}
+          path: |
+            out-${{ matrix.variant }}/bootloader.bin
+            out-${{ matrix.variant }}/partitions.bin
+            out-${{ matrix.variant }}/boot_app0.bin
+            out-${{ matrix.variant }}/ats-mini.ino.merged.bin
+          if-no-files-found: error
+
+  release:
+    name: release ${{ github.ref_name }}
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download OTA images
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ota-*
+          path: ota
+
+      - name: Download flashing images
+        uses: actions/download-artifact@v8
+        with:
+          pattern: flash-*
+          path: flash
+
+      - name: Name the release assets
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          mkdir -p rel
+          for v in ospi qspi; do
+            cp "ota/ota-$v/ats-mini.ino.bin" "rel/ats-mini-$tag-$v-ota.bin"
+            ( cd "flash/flash-$v" && zip -q -r "../../rel/ats-mini-$tag-$v-flash.zip" . )
+          done
+          ls -l rel
+
+      - name: Publish release
+        env:
+          # 想让设备能匿名下载，发布仓库必须是公开的：
+          #   vars.RELEASE_REPO   = 公开的发布仓库，例如 hzykiss/ats-mini-zh-cn-releases
+          #   secrets.RELEASE_TOKEN = 对该仓库有 contents:write 的 PAT
+          # 都不设时发布到本仓库（私有仓库的 Release 设备取不到，只能手动下载后 USB 刷写）。
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          repo="${RELEASE_REPO:-$GITHUB_REPOSITORY}"
+          visibility=$(gh repo view "$GITHUB_REPOSITORY" --json visibility -q .visibility)
+          if [ "$repo" = "$GITHUB_REPOSITORY" ] && [ "$visibility" != "PUBLIC" ]; then
+            echo "::warning::发布在私有仓库，设备端“检查更新”无法匿名下载；"\
+                 "请设 vars.RELEASE_REPO + secrets.RELEASE_TOKEN，或把仓库改为公开。"
+          fi
+          upstream_ref="$(tr -d '\r\n' < upstream.ref)"
+          notes=$(cat <<EOF
+          ATS-Mini 简体中文固件 ${tag}（基于上游 ${upstream_ref}）。
+
+          - 设备端「设置 → 更新固件」从 ${repo} 的 Release 取对应变体：
+            \`ats-mini-${tag}-ospi-ota.bin\` / \`ats-mini-${tag}-qspi-ota.bin\`
+          - USB 刷写：解压 \`*-flash.zip\`，或 \`arduino-cli upload --input-dir <目录>\`
+          - 完整镜像 \`ats-mini.ino.merged.bin\` 写 0x0 会覆盖 NVS 与 LittleFS
+          EOF
+          )
+          gh release create "$tag" rel/* \
+            --repo "$repo" \
+            --title "$tag 简体中文固件" \
+            --notes "$notes"
