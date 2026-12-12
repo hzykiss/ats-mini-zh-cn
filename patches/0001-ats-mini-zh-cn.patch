@@ -1,0 +1,1175 @@
+diff --git a/ats-mini/Common.h b/ats-mini/Common.h
+index ef9488f..6ed8af5 100644
+--- a/ats-mini/Common.h
++++ b/ats-mini/Common.h
+@@ -4,6 +4,7 @@
+ #include <stdint.h>
+ #include <atomic>
+ #include "Display.h"
++#include "Localization.h"
+ #include <SI4735-fixed.h>
+ 
+ static constexpr uint16_t DISPLAY_WIDTH  = 320;
+@@ -189,7 +190,7 @@ typedef struct
+ //
+ 
+ extern SI4735_fixed rx;
+-extern LGFX_Sprite spr;
++extern ZhSprite spr;
+ extern LGFX tft;
+ 
+ extern bool pushAndRotate;
+@@ -206,6 +207,11 @@ extern uint16_t currentBrt;
+ extern uint16_t currentSleep;
+ extern uint8_t sleepModeIdx;
+ extern bool zoomMenu;
++
++// Display language
++#define LANG_EN 0
++#define LANG_ZH 1
++extern uint8_t languageIdx;
+ extern int8_t scrollDirection;
+ extern bool encoderHalfStep;
+ extern bool dialVolume;
+diff --git a/ats-mini/Localization.cpp b/ats-mini/Localization.cpp
+new file mode 100644
+index 0000000..f22bc83
+--- /dev/null
++++ b/ats-mini/Localization.cpp
+@@ -0,0 +1,255 @@
++// On-screen UI localization (Simplified Chinese).
++
++#include "Localization.h"
++#include "LocalizationTable.h"
++
++#include <ctype.h>
++#include <stdio.h>
++#include <string.h>
++
++namespace
++{
++  char patternBuffers[4][192];
++  uint8_t patternIndex = 0;
++
++  char *buffer()
++  {
++    char *b = patternBuffers[patternIndex];
++    patternIndex = (uint8_t)((patternIndex + 1) % 4);
++    return b;
++  }
++
++  const char *lookupExact(const char *text)
++  {
++    unsigned lo = 0, hi = ZH_TABLE_COUNT;
++    while (lo < hi)
++    {
++      unsigned mid = (lo + hi) / 2;
++      int cmp = strcmp(text, zhTable[mid][0]);
++      if (cmp == 0)
++        return zhTable[mid][1];
++      if (cmp < 0)
++        hi = mid;
++      else
++        lo = mid + 1;
++    }
++    return nullptr;
++  }
++
++  bool startsWith(const char *text, const char *prefix)
++  {
++    return strncmp(text, prefix, strlen(prefix)) == 0;
++  }
++
++  // "Memory 01"
++  const char *memoryPattern(const char *text)
++  {
++    if (!startsWith(text, "Memory ") || !isdigit((unsigned char)text[7]))
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]), "存储 %s", text + 7);
++    return b;
++  }
++
++  // "Failed: <reason>"
++  const char *failedPattern(const char *text)
++  {
++    if (!startsWith(text, "Failed: "))
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]), "失败: %s", zhText(text + 8));
++    return b;
++  }
++
++  // "New release v2.51 available."
++  const char *releasePattern(const char *text)
++  {
++    unsigned major, minor;
++    if (sscanf(text, "New release v%u.%u", &major, &minor) != 2)
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]),
++             "发现新版本 v%u.%02u", major, minor);
++    return b;
++  }
++
++  // "... 1234 bytes, 56% ..." (OTA progress)
++  const char *otaProgressPattern(const char *text)
++  {
++    unsigned bytes, pct;
++    if (sscanf(text, "... %u bytes, %u%% ...", &bytes, &pct) != 2)
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]),
++             "... %u 字节, %u%% ...", bytes, pct);
++    return b;
++  }
++
++  // "... 4096 bytes, 120 entries ..." (EiBi progress)
++  const char *eibiProgressPattern(const char *text)
++  {
++    int bytes, entries;
++    if (sscanf(text, "... %d bytes, %d entries ...", &bytes, &entries) != 2)
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]),
++             "... %d 字节, %d 条 ...", bytes, entries);
++    return b;
++  }
++
++  // "Connected to WiFi network (SSID)"
++  const char *wifiConnectedPattern(const char *text)
++  {
++    static const char prefix[] = "Connected to WiFi network ";
++    if (!startsWith(text, prefix))
++      return nullptr;
++    const char *rest = text + sizeof(prefix) - 1;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]), "已连接 Wi-Fi %s", rest);
++    return b;
++  }
++
++  // "Use Access Point ATS-Mini"
++  const char *accessPointPattern(const char *text)
++  {
++    static const char prefix[] = "Use Access Point ";
++    if (!startsWith(text, prefix))
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]),
++             "接入点 %s", text + sizeof(prefix) - 1);
++    return b;
++  }
++
++  // "IP : 10.1.1.1 or ats-mini.local"
++  const char *apAddressPattern(const char *text)
++  {
++    static const char prefix[] = "IP : 10.1.1.1 or ";
++    if (!startsWith(text, prefix))
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]),
++             "IP: 10.1.1.1 或 %s", text + sizeof(prefix) - 1);
++    return b;
++  }
++
++  // "AP: ATS-Mini at 10.1.1.1"
++  const char *apStatusPattern(const char *text)
++  {
++    static const char prefix[] = "AP: ";
++    static const char suffix[] = " at 10.1.1.1";
++    if (!startsWith(text, prefix))
++      return nullptr;
++    const char *name = text + sizeof(prefix) - 1;
++    size_t nameLen = strlen(name);
++    size_t suffixLen = sizeof(suffix) - 1;
++    if (nameLen <= suffixLen || strcmp(name + nameLen - suffixLen, suffix) != 0)
++      return nullptr;
++    nameLen -= suffixLen;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]),
++             "热点: %.*s 10.1.1.1", (int)nameLen, name);
++    return b;
++  }
++
++  // "Scanning for BLE HID 1/4..."
++  const char *bleScanPattern(const char *text)
++  {
++    static const char prefix[] = "Scanning for BLE HID ";
++    if (!startsWith(text, prefix))
++      return nullptr;
++    char *b = buffer();
++    snprintf(b, sizeof(patternBuffers[0]),
++             "正在扫描 BLE HID %s", text + sizeof(prefix) - 1);
++    return b;
++  }
++}
++
++bool zhHasCJK(const char *text)
++{
++  if (!text)
++    return false;
++  for (const unsigned char *p = (const unsigned char *)text; *p; p++)
++  {
++    if (*p >= 0x80)
++      return true;
++  }
++  return false;
++}
++
++static bool zhEnabled = true;
++
++bool zhActive() { return zhEnabled; }
++
++void zhSetActive(bool enabled) { zhEnabled = enabled; }
++
++const char *zhText(const char *text)
++{
++  if (!zhEnabled || !text || !*text)
++    return text;
++
++  const char *translated = lookupExact(text);
++  if (translated)
++    return translated;
++
++  const char *pattern =
++      memoryPattern(text);
++  if (!pattern) pattern = failedPattern(text);
++  if (!pattern) pattern = releasePattern(text);
++  if (!pattern) pattern = otaProgressPattern(text);
++  if (!pattern) pattern = eibiProgressPattern(text);
++  if (!pattern) pattern = wifiConnectedPattern(text);
++  if (!pattern) pattern = accessPointPattern(text);
++  if (!pattern) pattern = apAddressPattern(text);
++  if (!pattern) pattern = apStatusPattern(text);
++  if (!pattern) pattern = bleScanPattern(text);
++  if (pattern)
++    return pattern;
++
++  return text;
++}
++
++// Rough pixel width of `text` when drawn with a 16 px (cjk=16) or 24 px
++// (cjk=24) CJK bitmap font.  Only used to avoid overflowing the 176 px
++// message box with long translations.
++static int32_t estimatedWidth(const char *text, int cjk)
++{
++  int32_t width = 0;
++  const uint8_t *p = (const uint8_t *)text;
++  while (*p)
++  {
++    uint32_t cp = *p;
++    int len = 1;
++    if (cp >= 0xF0) { cp &= 0x07; len = 4; }
++    else if (cp >= 0xE0) { cp &= 0x0F; len = 3; }
++    else if (cp >= 0xC0) { cp &= 0x1F; len = 2; }
++    for (int i = 1; i < len; i++)
++      cp = (cp << 6) | (p[i] & 0x3F);
++    p += len;
++    width += (cp < 0x80) ? (cjk / 2) : cjk;
++  }
++  return width;
++}
++
++const lgfx::IFont *ZhSprite::pickFont(const char *text, const lgfx::IFont *font)
++{
++  if (!zhHasCJK(text))
++    return font;
++
++  if (!font)
++    font = getFont();
++
++  lgfx::FontMetrics metrics = {};
++  if (font)
++  {
++    font->getDefaultMetric(&metrics);
++    if (metrics.height >= 20)
++    {
++      // Long strings are shrunk to 16 px so they still fit the 176 px box.
++      if (estimatedWidth(text, 24) <= 174)
++        return &lgfx::fonts::efontCN_24;
++    }
++  }
++
++  return &lgfx::fonts::efontCN_16;
++}
+diff --git a/ats-mini/Localization.h b/ats-mini/Localization.h
+new file mode 100644
+index 0000000..17355cd
+--- /dev/null
++++ b/ats-mini/Localization.h
+@@ -0,0 +1,77 @@
++// On-screen UI localization (Simplified Chinese).
++//
++// This file is part of the zh-CN patch: it is self-contained so that the
++// patch only touches two lines of upstream code (the sprite declaration).
++
++#pragma once
++
++#include <Arduino.h>
++#include <LovyanGFX.hpp>
++
++// Returns the translation for an exact UI string, or the English input when
++// no entry matches (or for the small set of patterns with dynamic content).
++const char *zhText(const char *text);
++
++inline const char *zhText(const String &text) { return zhText(text.c_str()); }
++
++// Global switch driven by Settings > Language.  When disabled every helper
++// behaves as if no translation exists, so the UI stays in English.
++bool zhActive();
++void zhSetActive(bool enabled);
++
++// True when the string contains non-ASCII (i.e. needs the CJK font).
++bool zhHasCJK(const char *text);
++
++// LGFX_Sprite that swaps in the built-in 16/24 px CJK bitmap font for
++// translated strings and otherwise draws exactly like upstream.
++class ZhSprite : public LGFX_Sprite
++{
++  public:
++    explicit ZhSprite(LovyanGFX *parent) : LGFX_Sprite(parent) {}
++
++    using LGFX_Sprite::drawString;
++    using LGFX_Sprite::textWidth;
++
++    size_t drawString(const char *text, int32_t x, int32_t y)
++    {
++      const char *localized = zhText(text);
++      return LGFX_Sprite::drawString(localized, x, y, pickFont(localized, getFont()));
++    }
++
++    size_t drawString(const char *text, int32_t x, int32_t y, const lgfx::IFont *font)
++    {
++      const char *localized = zhText(text);
++      return LGFX_Sprite::drawString(localized, x, y, pickFont(localized, font));
++    }
++
++    size_t drawString(const String &text, int32_t x, int32_t y)
++    {
++      return drawString(text.c_str(), x, y);
++    }
++
++    size_t drawString(const String &text, int32_t x, int32_t y, const lgfx::IFont *font)
++    {
++      return drawString(text.c_str(), x, y, font);
++    }
++
++    int32_t textWidth(const char *text)
++    {
++      const char *localized = zhText(text);
++      return LGFX_Sprite::textWidth(localized, pickFont(localized, getFont()));
++    }
++
++    int32_t textWidth(const char *text, const lgfx::IFont *font)
++    {
++      const char *localized = zhText(text);
++      return LGFX_Sprite::textWidth(localized, pickFont(localized, font));
++    }
++
++    int32_t textWidth(const String &text) { return textWidth(text.c_str()); }
++    int32_t textWidth(const String &text, const lgfx::IFont *font)
++    {
++      return textWidth(text.c_str(), font);
++    }
++
++  private:
++    const lgfx::IFont *pickFont(const char *text, const lgfx::IFont *font);
++};
+diff --git a/ats-mini/LocalizationTable.h b/ats-mini/LocalizationTable.h
+new file mode 100644
+index 0000000..b8a0663
+--- /dev/null
++++ b/ats-mini/LocalizationTable.h
+@@ -0,0 +1,205 @@
++// Generated by i18n/gen_table.py from i18n/zh_CN.tsv -- do not edit.
++// Regenerate with: python3 ats-mini/i18n/gen_table.py
++
++#pragma once
++
++static const char *const zhTable[][2] = {
++  {"! ALERT !", "! 警报 !"},
++  {"(rssi)", "(信号)"},
++  {"(snr)", "(信噪)"},
++  {"(try the OSPI f/w version)", "请刷 OSPI 版固件"},
++  {"(try the QSPI f/w version)", "请刷 QSPI 版固件"},
++  {"AGC/ATTN", "AGC/衰减"},
++  {"AM patch failed", "AM 补丁失败"},
++  {"AP Only", "仅热点"},
++  {"AP+Connect", "热点+连接"},
++  {"About", "关于"},
++  {"Adult Hits", "成人金曲"},
++  {"Already up to date.", "已是最新版本。"},
++  {"Amp Class", "功放类型"},
++  {"Att:", "衰减"},
++  {"Authors: PU2CLR (Ricardo Caratti),", "作者: PU2CLR (Ricardo Caratti),"},
++  {"Auto", "自动"},
++  {"BW:", "带宽"},
++  {"Band", "波段"},
++  {"Bandwidth", "带宽"},
++  {"Bluetooth", "蓝牙"},
++  {"Brightness", "亮度"},
++  {"CANCELED!", "已取消！"},
++  {"CPU Sleep", "CPU休眠"},
++  {"Calibration", "校准"},
++  {"Capacitor", "天线电容"},
++  {"Check", "检查"},
++  {"Checking for updates...", "检查更新中..."},
++  {"Children's Program", "儿童节目"},
++  {"Classic Rock", "经典摇滚"},
++  {"Classical", "古典"},
++  {"Click the encoder button", "按下编码器按键"},
++  {"College", "校园"},
++  {"Connect", "连接"},
++  {"Connect Wi-Fi first.", "请先连接 Wi-Fi。"},
++  {"Connecting BLE HID", "正在连接 BLE HID"},
++  {"Connecting to GitHub...", "正在连接 GitHub..."},
++  {"Connecting to WiFi network...", "正在连接 Wi-Fi..."},
++  {"Connecting...", "连接中..."},
++  {"Country", "乡村"},
++  {"Country Music", "乡村音乐"},
++  {"Culture", "文化"},
++  {"Current Affairs", "时事"},
++  {"Custom 1", "自定义 1"},
++  {"Custom 2", "自定义 2"},
++  {"Custom 3", "自定义 3"},
++  {"DONE!", "完成！"},
++  {"DONE! Rebooting...", "完成！正在重启..."},
++  {"DSP Patches", "DSP补丁"},
++  {"Date/Time", "日期时间"},
++  {"Default", "默认"},
++  {"Documentary", "纪录片"},
++  {"Drama", "戏剧"},
++  {"ESP32-SI4732 Receiver", "ESP32-SI4732 接收机"},
++  {"Easy Listening", "轻音乐"},
++  {"Education", "教育"},
++  {"Enc. Accel.", "编码加速"},
++  {"FM Region", "FM区域"},
++  {"FM Stereo", "FM立体声"},
++  {"Failed connecting to EiBi!", "连接 EiBi 失败！"},
++  {"Failed opening local storage!", "打开本地存储失败！"},
++  {"Finance", "财经"},
++  {"Firmware download failed.", "固件下载失败。"},
++  {"Firmware download interrupted.", "固件下载中断。"},
++  {"Firmware download timed out.", "固件下载超时。"},
++  {"Firmware exceeds the declared size.", "固件超过声明大小。"},
++  {"Firmware is incomplete.", "固件不完整。"},
++  {"Folk Music", "民谣"},
++  {"Foreign Language", "外语"},
++  {"Hip Hop", "嘻哈"},
++  {"Hold", "保持"},
++  {"Incompatible firmware; use USB.", "固件不兼容，请用 USB。"},
++  {"Information", "信息"},
++  {"Invalid firmware download size.", "固件大小无效。"},
++  {"Jazz", "爵士"},
++  {"Jazz Music", "爵士音乐"},
++  {"Language", "语言"},
++  {"Leisure", "休闲"},
++  {"Light Classical", "轻古典"},
++  {"Load EiBi", "加载EiBi"},
++  {"Loading AM", "正在加载 AM"},
++  {"Loading EiBi Schedule", "正在加载 EiBi 时间表"},
++  {"Loading SSB", "正在加载 SSB"},
++  {"Locked", "锁定"},
++  {"Max Attn", "最大衰减"},
++  {"Max Gain", "最大增益"},
++  {"Memory", "存储"},
++  {"Menu", "菜单"},
++  {"Missing OTA metadata; use USB.", "缺少 OTA 元数据，请用 USB。"},
++  {"Mode", "模式"},
++  {"Mono", "单声道"},
++  {"NTP sync failed", "NTP 同步失败"},
++  {"National Music", "民族音乐"},
++  {"News", "新闻"},
++  {"No WiFi connection", "未连接 Wi-Fi"},
++  {"Nostalgia", "怀旧金曲"},
++  {"Not enough PSRAM for update.", "PSRAM 不足，无法更新。"},
++  {"OFF", "关闭"},
++  {"Off", "关闭"},
++  {"Off Timer", "关机定时"},
++  {"Oldies", "怀旧"},
++  {"Oldies Music", "怀旧音乐"},
++  {"On", "开"},
++  {"Other Music", "其他音乐"},
++  {"PSRAM not detected", "未检测到 PSRAM"},
++  {"Patch request busy", "补丁操作繁忙"},
++  {"Patch unavailable", "补丁不可用"},
++  {"Personality", "人物"},
++  {"Phone-In", "热线"},
++  {"Pop Music", "流行音乐"},
++  {"Previous setting kept", "保留原设置"},
++  {"Public", "公共"},
++  {"Release has no matching OTA file.", "该版本没有对应固件。"},
++  {"Religion", "宗教"},
++  {"Religious Music", "宗教音乐"},
++  {"Religious Talk", "宗教谈话"},
++  {"Reselect band", "请重新选择波段"},
++  {"Resetting Preferences", "正在恢复默认设置"},
++  {"Rock", "摇滚"},
++  {"Rock Music", "摇滚音乐"},
++  {"Rotate the encoder to see", "旋转编码器查看"},
++  {"S-Meter", "S表"},
++  {"SSB patch failed", "SSB 补丁失败"},
++  {"Scan", "扫描"},
++  {"Scan the QR code to read", "扫描二维码阅读"},
++  {"Scanning done", "扫描完成"},
++  {"Scanning for BLE HID...", "正在扫描 BLE HID..."},
++  {"Scanning for stations...", "正在扫描电台..."},
++  {"Scanning...", "扫描中..."},
++  {"Science", "科学"},
++  {"Scroll Dir.", "滚动方向"},
++  {"Seek", "寻台"},
++  {"Serious Classical", "严肃古典"},
++  {"Set the clock before updating.", "更新前请先设置时间。"},
++  {"Settings", "设置"},
++  {"Si4732 not detected", "未检测到 Si4732"},
++  {"Sleep Mode", "睡眠模式"},
++  {"Sleep Timer", "睡眠定时"},
++  {"Social Affairs", "社会事务"},
++  {"Soft Music", "轻音乐"},
++  {"Soft R & B", "轻柔 R & B"},
++  {"Soft Rock", "轻摇滚"},
++  {"SoftMute", "软静音"},
++  {"Spanish Music", "西语音乐"},
++  {"Spanish Talk", "西语谈话"},
++  {"Sport", "体育"},
++  {"Sports", "体育"},
++  {"Squelch", "静噪"},
++  {"Step", "步进"},
++  {"Step:", "步进"},
++  {"Sync Only", "仅同步"},
++  {"Synchronizing time...", "正在同步时间..."},
++  {"TCP Port", "TCP端口"},
++  {"TEST", "测试"},
++  {"Talk", "谈话"},
++  {"Theme", "主题"},
++  {"Time synchronized", "时间已同步"},
++  {"Time:", "时间"},
++  {"To see this screen again,", "再次查看此页："},
++  {"Travel", "旅游"},
++  {"Try again when finished", "完成后再试"},
++  {"UI Layout", "界面布局"},
++  {"US", "美国"},
++  {"USB Port", "USB端口"},
++  {"UTC Offset", "时区"},
++  {"Unable to connect to GitHub.", "无法连接 GitHub。"},
++  {"Unable to find the latest release.", "找不到最新版本。"},
++  {"Unable to start firmware download.", "无法开始下载固件。"},
++  {"Unable to start update.", "无法开始更新。"},
++  {"Unexpected release version.", "版本号异常。"},
++  {"Unlocked", "解锁"},
++  {"Unpair All", "全部解绑"},
++  {"Update", "更新"},
++  {"Update FW", "更新固件"},
++  {"Update canceled.", "更新已取消。"},
++  {"Update failed.", "更新失败。"},
++  {"Update requested...", "已请求更新..."},
++  {"Updating Firmware", "正在更新固件"},
++  {"Upload interrupted.", "上传中断。"},
++  {"Using Default", "使用默认"},
++  {"Varied", "综合"},
++  {"Vol:", "音量"},
++  {"Volume", "音量"},
++  {"Weather", "天气"},
++  {"Wi-Fi power failed", "Wi-Fi 功率设置失败"},
++  {"Wi-Fi power is reduced", "Wi-Fi 功率已降低"},
++  {"Wrong firmware variant; select the matching image.", "固件类型不匹配，请选择对应镜像。"},
++  {"Zoom Menu", "菜单放大"},
++  {"Zzz:", "定时"},
++  {"go to Menu->Settings->About.", "菜单->设置->关于"},
++  {"min", "分钟"},
++  {"mute", "静音"},
++  {"sec", "秒"},
++  {"the User Manual.", "用户手册。"},
++  {"the next page.", "下一页。"},
++  {"to continue.", "继续。"},
++};
++
++static constexpr unsigned ZH_TABLE_COUNT =
++  sizeof(zhTable) / sizeof(zhTable[0]);
+diff --git a/ats-mini/Makefile b/ats-mini/Makefile
+index 75a3e56..d3fb5d5 100644
+--- a/ats-mini/Makefile
++++ b/ats-mini/Makefile
+@@ -20,7 +20,7 @@ OPTIONS = \
+ 
+ HEADERS = \
+ 	Parser.h ParserTypes.h ParserUtils.h ParserAdhoc.h ParserKenwood.h ParserFmDx.h \
+-	Common.h Themes.h Menu.h Memories.h Storage.h Display.h Rotary.h \
++	Common.h Themes.h Menu.h Memories.h Storage.h Display.h Rotary.h Localization.h \
+ 	Utils.h Button.h EIBI.h Remote.h RemoteAdhoc.h RemoteKenwood.h RemoteFmDx.h Screenshot.h UsbMode.h BleMode.h TcpMode.h BlePeripheral.h \
+ 	BleUartPeripheral.h BleCentral.h BleHidCentral.h \
+ 	SI4735-fixed.h patch_init.h PatchParser.h Patches.h Splash.h Ota.h Web.h \
+@@ -29,7 +29,7 @@ HEADERS = \
+ SRC = \
+ 	Parser.cpp ParserAdhoc.cpp ParserKenwood.cpp ParserFmDx.cpp \
+ 	$(INO) Utils.cpp Rotary.cpp Button.cpp Draw.cpp Menu.cpp Memories.cpp \
+-	Station.cpp Battery.cpp Storage.cpp Themes.cpp Remote.cpp RemoteAdhoc.cpp RemoteKenwood.cpp RemoteFmDx.cpp Screenshot.cpp UsbMode.cpp \
++	Station.cpp Battery.cpp Storage.cpp Themes.cpp Remote.cpp RemoteAdhoc.cpp RemoteKenwood.cpp RemoteFmDx.cpp Screenshot.cpp UsbMode.cpp Localization.cpp \
+ 	Network.cpp Web.cpp Patches.cpp Ota.cpp Splash.cpp EIBI.cpp Scan.cpp About.cpp BleMode.cpp TcpMode.cpp \
+ 	BlePeripheral.cpp BleUartPeripheral.cpp \
+ 	BleCentral.cpp BleHidCentral.cpp \
+diff --git a/ats-mini/Menu.cpp b/ats-mini/Menu.cpp
+index da4f00a..caa184c 100644
+--- a/ats-mini/Menu.cpp
++++ b/ats-mini/Menu.cpp
+@@ -10,6 +10,7 @@
+ #include "Memories.h"
+ #include "Patches.h"
+ #include "Storage.h"
++#include "Localization.h"
+ 
+ #include <time.h>
+ #include <WiFi.h>
+@@ -146,31 +147,32 @@ static const char *menu[] =
+ // Settings Menu
+ //
+ 
+-#define MENU_BRIGHTNESS   0
+-#define MENU_DATETIME     1
+-#define MENU_UTCOFFSET    2
+-#define MENU_SLEEP        3
+-#define MENU_SLEEPMODE    4
+-#define MENU_OFFTIMER     5
+-#define MENU_THEME        6
+-#define MENU_UI           7
+-#define MENU_ZOOM         8
+-#define MENU_SCROLL       9
+-#define MENU_ENC_ACCEL    10
+-#define MENU_RDS          11
+-#define MENU_FM_STEREO    12
+-#define MENU_FM_REGION    13
+-#define MENU_ANTCAP       14
+-#define MENU_AMP_CLASS    15
+-#define MENU_CALIBRATION  16
+-#define MENU_DSP_PATCHES  17
+-#define MENU_LOADEIBI     18
+-#define MENU_UPDATEFW     19
+-#define MENU_USBMODE      20
+-#define MENU_TCPMODE      21
+-#define MENU_BLEMODE      22
+-#define MENU_WIFIMODE     23
+-#define MENU_ABOUT        24
++#define MENU_LANGUAGE     0
++#define MENU_BRIGHTNESS    1
++#define MENU_DATETIME      2
++#define MENU_UTCOFFSET     3
++#define MENU_SLEEP         4
++#define MENU_SLEEPMODE     5
++#define MENU_OFFTIMER      6
++#define MENU_THEME         7
++#define MENU_UI            8
++#define MENU_ZOOM          9
++#define MENU_SCROLL        10
++#define MENU_ENC_ACCEL     11
++#define MENU_RDS           12
++#define MENU_FM_STEREO     13
++#define MENU_FM_REGION     14
++#define MENU_ANTCAP        15
++#define MENU_AMP_CLASS     16
++#define MENU_CALIBRATION   17
++#define MENU_DSP_PATCHES   18
++#define MENU_LOADEIBI      19
++#define MENU_UPDATEFW      20
++#define MENU_USBMODE       21
++#define MENU_TCPMODE       22
++#define MENU_BLEMODE       23
++#define MENU_WIFIMODE      24
++#define MENU_ABOUT         25
+ 
+ 
+ static uint8_t updateFwIdx = 0;
+@@ -180,6 +182,7 @@ int8_t settingsIdx = MENU_BRIGHTNESS;
+ 
+ static const char *settings[] =
+ {
++  "Language",
+   "Brightness",
+   "Date/Time",
+   "UTC Offset",
+@@ -1049,6 +1052,14 @@ static void doUTCOffset(int16_t enc)
+   prefsRequestSave(SAVE_SETTINGS);
+ }
+ 
++static void doLanguage(int16_t enc)
++{
++  if(!enc) return;
++  languageIdx = (languageIdx == LANG_ZH) ? LANG_EN : LANG_ZH;
++  zhSetActive(languageIdx == LANG_ZH);
++  prefsRequestSave(SAVE_SETTINGS);
++}
++
+ static void doZoom(int16_t enc)
+ {
+   zoomMenu = !zoomMenu;
+@@ -1437,6 +1448,7 @@ static void clickSettings(int cmd, bool shortPress)
+ 
+   switch(cmd)
+   {
++    case MENU_LANGUAGE:   currentCmd = CMD_LANGUAGE;   break;
+     case MENU_BRIGHTNESS: currentCmd = CMD_BRT; break;
+     case MENU_CALIBRATION:
+       if(isSSB()) currentCmd = CMD_CAL;
+@@ -1509,6 +1521,7 @@ bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca)
+     case CMD_SETTINGS:   doSettings(scrollDirection * enc);break;
+     case CMD_BRT:        doBrt(enca);break;
+     case CMD_CAL:        doCal(enca);break;
++    case CMD_LANGUAGE:   doLanguage(scrollDirection * enc);break;
+     case CMD_THEME:      doTheme(scrollDirection * enc);break;
+     case CMD_UI:         doUILayout(scrollDirection * enc);break;
+     case CMD_RDS:        doRDSMode(scrollDirection * enc);break;
+@@ -1879,6 +1892,24 @@ static void drawUILayout(int x, int y)
+   }
+ }
+ 
++static const char *const languageDesc[] = {"English", "简体中文"};
++
++static void drawLanguage(int x, int y)
++{
++  drawCommon(settings[MENU_LANGUAGE], x, y, true);
++
++  int count = ITEM_COUNT(languageDesc);
++  for(int i=-2 ; i<3 ; i++)
++  {
++    // Prevent repeats for short menus
++    if (count < 5 && ((languageIdx+i) < 0 || (languageIdx+i) >= count)) {
++      continue;
++    }
++
++    drawOptionRow(languageDesc[abs((languageIdx+count+i)%count)], x, y, i);
++  }
++}
++
+ static void drawRDSMode(int x, int y)
+ {
+   drawCommon(settings[MENU_RDS], x, y, true);
+@@ -2334,6 +2365,7 @@ void drawSideBar(uint16_t cmd, int x, int y)
+     case CMD_SCAN:       drawScan(x, y);       break;
+     case CMD_BAND:       drawBand(x, y);       break;
+     case CMD_BANDWIDTH:  drawBandwidth(x, y);  break;
++    case CMD_LANGUAGE:   drawLanguage(x, y);   break;
+     case CMD_THEME:      drawTheme(x, y);      break;
+     case CMD_UI:         drawUILayout(x, y);   break;
+     case CMD_VOLUME:     drawVolume(x, y);     break;
+diff --git a/ats-mini/Menu.h b/ats-mini/Menu.h
+index 666454e..915cda9 100644
+--- a/ats-mini/Menu.h
++++ b/ats-mini/Menu.h
+@@ -51,7 +51,8 @@
+ #define CMD_OFFTIMER   0x3600 // |
+ #define CMD_ANTCAP     0x3700 // |
+ #define CMD_ENC_ACCEL  0x3800 // |
+-#define CMD_AMP_CLASS  0x3900 //-+
++#define CMD_AMP_CLASS  0x3900 // |
++#define CMD_LANGUAGE   0x3A00 //-+
+ 
+ // UI Layouts
+ #define UI_DEFAULT  0
+diff --git a/ats-mini/Storage.cpp b/ats-mini/Storage.cpp
+index 1ef7025..73f0685 100644
+--- a/ats-mini/Storage.cpp
++++ b/ats-mini/Storage.cpp
+@@ -1,6 +1,7 @@
+ #include "Common.h"
+ #include "Storage.h"
+ #include "Themes.h"
++#include "Localization.h"
+ #include "Utils.h"
+ #include "Menu.h"
+ #include "Memories.h"
+@@ -224,6 +225,7 @@ void prefsSave(uint32_t items)
+     prefs.putFloat("BatteryFactor", batteryFactor);
+     prefs.putUShort("OffTimer", offTimerMinutes);
+     prefs.putUChar("Theme",       themeIdx);       // Color theme
++    prefs.putUChar("Language",    languageIdx);    // UI language
+     prefs.putUChar("RDSMode",     rdsModeIdx);     // RDS mode
+     prefs.putUChar("SleepMode",   sleepModeIdx);   // Sleep mode
+     prefs.putUChar("ZoomMenu",    zoomMenu);       // TRUE: Zoom menu
+@@ -317,6 +319,8 @@ bool prefsLoad(uint32_t items)
+     batteryFactor = isfinite(factor) && factor > 0 ? factor : DEFAULT_BATTERY_FACTOR;
+     offTimerMinutes = prefs.getUShort("OffTimer", 0);
+     themeIdx       = prefs.getUChar("Theme", themeIdx);         // Color theme
++    languageIdx    = prefs.getUChar("Language", languageIdx);    // UI language
++    zhSetActive(languageIdx == LANG_ZH);
+     rdsModeIdx     = prefs.getUChar("RDSMode", rdsModeIdx);     // RDS mode
+     sleepModeIdx   = prefs.getUChar("SleepMode", sleepModeIdx); // Sleep mode
+     zoomMenu       = prefs.getUChar("ZoomMenu", zoomMenu);      // TRUE: Zoom menu
+diff --git a/ats-mini/ats-mini.ino b/ats-mini/ats-mini.ino
+index 694f988..bcfe10c 100644
+--- a/ats-mini/ats-mini.ino
++++ b/ats-mini/ats-mini.ino
+@@ -82,6 +82,7 @@ long elapsedSleep = millis();           // Display sleep timer
+ bool dialVolume = false;                // Main-screen dial controls volume
+ bool encoderAcceleration = true;        // Accelerate fast encoder rotation
+ bool zoomMenu = false;                  // Display zoomed menu item
++uint8_t languageIdx = LANG_ZH;          // UI language: LANG_EN or LANG_ZH
+ int8_t scrollDirection = 1;             // Menu scroll direction
+ #if defined(LILYGO_SI473X)
+ bool encoderHalfStep = true;             // T-Embed defaults to half-step decoding
+@@ -107,7 +108,7 @@ uint8_t  snr  = 0;
+ Rotary encoder  = Rotary(ENCODER_PIN_B, ENCODER_PIN_A, encoderHalfStep);
+ ButtonTracker pb1 = ButtonTracker();
+ LGFX tft;
+-LGFX_Sprite spr(&tft);
++ZhSprite spr(&tft);
+ SI4735_fixed rx;
+ 
+ //
+@@ -176,7 +177,8 @@ void setup()
+     tft.println(getVersion(true));
+     tft.println();
+     tft.setTextColor(TH.text_warn, TH.bg);
+-    tft.print("Resetting Preferences");
++    tft.setFont(&lgfx::fonts::efontCN_16);
++    tft.print(zhText("Resetting Preferences"));
+     while(digitalRead(ENCODER_PUSH_BUTTON) == LOW) delay(100);
+   }
+ 
+@@ -187,11 +189,12 @@ void setup()
+     ledcWrite(PIN_LCD_BL, 255);       // Default value 255 = 100%
+     tft.setTextSize(2);
+     tft.setTextColor(TH.text_warn, TH.bg);
+-    tft.println("PSRAM not detected");
++    tft.setFont(&lgfx::fonts::efontCN_16);
++    tft.println(zhText("PSRAM not detected"));
+ #ifdef CONFIG_SPIRAM_MODE_OCT
+-    tft.println("(try the QSPI f/w version)");
++    tft.println(zhText("(try the QSPI f/w version)"));
+ #else
+-    tft.println("(try the OSPI f/w version)");
++    tft.println(zhText("(try the OSPI f/w version)"));
+ #endif
+   while(1);
+   }
+@@ -207,7 +210,8 @@ void setup()
+     ledcWrite(PIN_LCD_BL, 255);       // Default value 255 = 100%
+     tft.setTextSize(2);
+     tft.setTextColor(TH.text_warn, TH.bg);
+-    tft.println("Si4732 not detected");
++    tft.setFont(&lgfx::fonts::efontCN_16);
++    tft.println(zhText("Si4732 not detected"));
+     while(1);
+   }
+ 
+diff --git a/ats-mini/i18n/gen_table.py b/ats-mini/i18n/gen_table.py
+new file mode 100644
+index 0000000..4c626c5
+--- /dev/null
++++ b/ats-mini/i18n/gen_table.py
+@@ -0,0 +1,90 @@
++#!/usr/bin/env python3
++"""Generate LocalizationTable.h from zh_CN.tsv.
++
++The generated table is a NUL-terminated, strcmp-sorted array of
++{english, chinese} pairs so that Localization.cpp can binary-search it.
++
++Usage: python3 gen_table.py            (reads zh_CN.tsv next to this file)
++       python3 gen_table.py --check    (verify the generated header is current)
++"""
++
++import argparse
++import sys
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++TSV = HERE / "zh_CN.tsv"
++OUT = HERE.parent / "LocalizationTable.h"
++
++
++def load():
++    entries = {}
++    order = []
++    for lineno, raw in enumerate(TSV.read_text(encoding="utf-8").splitlines(), 1):
++        line = raw.rstrip("\n")
++        if not line.strip() or line.lstrip().startswith("#"):
++            continue
++        if "\t" not in line:
++            sys.exit(f"{TSV}:{lineno}: missing TAB: {line!r}")
++        src, dst = line.split("\t", 1)
++        src = src.strip()
++        dst = dst.strip()
++        if not src or not dst:
++            sys.exit(f"{TSV}:{lineno}: empty field")
++        if src in entries:
++            if entries[src] != dst:
++                sys.exit(f"{TSV}:{lineno}: duplicate key {src!r} "
++                         f"({entries[src]!r} vs {dst!r})")
++            continue
++        entries[src] = dst
++        order.append(src)
++    same = [s for s in order if entries[s] == s]
++    if same:
++        sys.exit("untranslated (identity) keys: " + ", ".join(same))
++    return entries
++
++
++def escape(text):
++    return text.replace("\\", "\\\\").replace('"', '\\"')
++
++
++def render(entries):
++    lines = [
++        "// Generated by i18n/gen_table.py from i18n/zh_CN.tsv -- do not edit.",
++        "// Regenerate with: python3 ats-mini/i18n/gen_table.py",
++        "",
++        "#pragma once",
++        "",
++        "static const char *const zhTable[][2] = {",
++    ]
++    for src in sorted(entries):          # byte order == strcmp order for UTF-8
++        lines.append(f'  {{"{escape(src)}", "{escape(entries[src])}"}},')
++    lines += [
++        "};",
++        "",
++        "static constexpr unsigned ZH_TABLE_COUNT =",
++        "  sizeof(zhTable) / sizeof(zhTable[0]);",
++        "",
++    ]
++    return "\n".join(lines)
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--check", action="store_true",
++                    help="fail if the header on disk is not up to date")
++    args = ap.parse_args()
++
++    text = render(load())
++    if args.check:
++        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
++        if current != text:
++            sys.exit(f"{OUT} is stale, run gen_table.py")
++        print(f"{OUT.name} is up to date")
++        return
++    OUT.write_text(text, encoding="utf-8")
++    print(f"wrote {OUT} ({text.count(chr(10))} lines)")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/ats-mini/i18n/zh_CN.tsv b/ats-mini/i18n/zh_CN.tsv
+new file mode 100644
+index 0000000..797a6df
+--- /dev/null
++++ b/ats-mini/i18n/zh_CN.tsv
+@@ -0,0 +1,221 @@
++# Simplified Chinese translations for the ATS-Mini on-screen UI.
++# One entry per line: <English source text><TAB><Chinese translation>
++# Lines starting with '#' are ignored. Run gen_table.py after editing this file.
++# Keep menu entries short: the side menu is 86 pixels wide (5 CJK glyphs at 16 px).
++
++# --- Main menu -------------------------------------------------------------
++Language	语言
++Mode	模式
++Band	波段
++Volume	音量
++Step	步进
++Seek	寻台
++Scan	扫描
++Memory	存储
++Squelch	静噪
++Bandwidth	带宽
++AGC/ATTN	AGC/衰减
++SoftMute	软静音
++Settings	设置
++Menu	菜单
++
++# --- Settings menu ---------------------------------------------------------
++Brightness	亮度
++Date/Time	日期时间
++UTC Offset	时区
++Sleep Timer	睡眠定时
++Sleep Mode	睡眠模式
++Off Timer	关机定时
++Theme	主题
++UI Layout	界面布局
++Zoom Menu	菜单放大
++Scroll Dir.	滚动方向
++Enc. Accel.	编码加速
++FM Stereo	FM立体声
++FM Region	FM区域
++Capacitor	天线电容
++Amp Class	功放类型
++Calibration	校准
++DSP Patches	DSP补丁
++Load EiBi	加载EiBi
++Update FW	更新固件
++USB Port	USB端口
++TCP Port	TCP端口
++Bluetooth	蓝牙
++About	关于
++
++# --- Option values ---------------------------------------------------------
++Check	检查
++Update	更新
++Auto	自动
++Mono	单声道
++Locked	锁定
++Unlocked	解锁
++CPU Sleep	CPU休眠
++Default	默认
++S-Meter	S表
++Off	关闭
++OFF	关闭
++On	开
++Unpair All	全部解绑
++AP Only	仅热点
++AP+Connect	热点+连接
++Connect	连接
++Sync Only	仅同步
++US	美国
++Custom 1	自定义 1
++Custom 2	自定义 2
++Custom 3	自定义 3
++
++# --- Side panel ------------------------------------------------------------
++Step:	步进
++BW:	带宽
++Att:	衰减
++Vol:	音量
++Zzz:	定时
++Time:	时间
++mute	静音
++Max Attn	最大衰减
++Max Gain	最大增益
++Hold	保持
++min	分钟
++sec	秒
++(snr)	(信噪)
++(rssi)	(信号)
++
++# --- Early boot messages (drawn on tft, not spr) ---------------------------
++Resetting Preferences	正在恢复默认设置
++PSRAM not detected	未检测到 PSRAM
++(try the QSPI f/w version)	请刷 QSPI 版固件
++(try the OSPI f/w version)	请刷 OSPI 版固件
++Si4732 not detected	未检测到 Si4732
++
++# --- Messages --------------------------------------------------------------
++Scanning...	扫描中...
++Loading SSB	正在加载 SSB
++Loading AM	正在加载 AM
++Patch request busy	补丁操作繁忙
++Try again when finished	完成后再试
++Patch unavailable	补丁不可用
++Using Default	使用默认
++SSB patch failed	SSB 补丁失败
++AM patch failed	AM 补丁失败
++Reselect band	请重新选择波段
++Connecting BLE HID	正在连接 BLE HID
++Scanning for BLE HID...	正在扫描 BLE HID...
++Time synchronized	时间已同步
++NTP sync failed	NTP 同步失败
++Connecting to WiFi network...	正在连接 Wi-Fi...
++Synchronizing time...	正在同步时间...
++No WiFi connection	未连接 Wi-Fi
++Wi-Fi power failed	Wi-Fi 功率设置失败
++Previous setting kept	保留原设置
++Wi-Fi power is reduced	Wi-Fi 功率已降低
++Scanning for stations...	正在扫描电台...
++Scanning done	扫描完成
++
++# --- OTA -------------------------------------------------------------------
++Checking for updates...	检查更新中...
++Update requested...	已请求更新...
++Connecting to GitHub...	正在连接 GitHub...
++DONE! Rebooting...	完成！正在重启...
++Already up to date.	已是最新版本。
++Update failed.	更新失败。
++Updating Firmware	正在更新固件
++Connect Wi-Fi first.	请先连接 Wi-Fi。
++Set the clock before updating.	更新前请先设置时间。
++Unable to connect to GitHub.	无法连接 GitHub。
++Unable to find the latest release.	找不到最新版本。
++Unexpected release version.	版本号异常。
++Unable to start firmware download.	无法开始下载固件。
++Release has no matching OTA file.	该版本没有对应固件。
++Firmware download failed.	固件下载失败。
++Invalid firmware download size.	固件大小无效。
++Not enough PSRAM for update.	PSRAM 不足，无法更新。
++Firmware download interrupted.	固件下载中断。
++Firmware download timed out.	固件下载超时。
++Update canceled.	更新已取消。
++Missing OTA metadata; use USB.	缺少 OTA 元数据，请用 USB。
++Incompatible firmware; use USB.	固件不兼容，请用 USB。
++Wrong firmware variant; select the matching image.	固件类型不匹配，请选择对应镜像。
++Firmware exceeds the declared size.	固件超过声明大小。
++Unable to start update.	无法开始更新。
++Firmware is incomplete.	固件不完整。
++Upload interrupted.	上传中断。
++
++# --- EiBi schedule ---------------------------------------------------------
++Loading EiBi Schedule	正在加载 EiBi 时间表
++Connecting...	连接中...
++Failed connecting to EiBi!	连接 EiBi 失败！
++Failed opening local storage!	打开本地存储失败！
++CANCELED!	已取消！
++DONE!	完成！
++
++# --- About -----------------------------------------------------------------
++ESP32-SI4732 Receiver	ESP32-SI4732 接收机
++Scan the QR code to read	扫描二维码阅读
++the User Manual.	用户手册。
++Click the encoder button	按下编码器按键
++to continue.	继续。
++Rotate the encoder to see	旋转编码器查看
++the next page.	下一页。
++To see this screen again,	再次查看此页：
++go to Menu->Settings->About.	菜单->设置->关于
++Authors: PU2CLR (Ricardo Caratti),	作者: PU2CLR (Ricardo Caratti),
++
++# --- RDS program types (RDS/Europe table) ----------------------------------
++News	新闻
++Current Affairs	时事
++Information	信息
++Sport	体育
++Education	教育
++Drama	戏剧
++Culture	文化
++Science	科学
++Varied	综合
++Pop Music	流行音乐
++Rock Music	摇滚音乐
++Easy Listening	轻音乐
++Light Classical	轻古典
++Serious Classical	严肃古典
++Other Music	其他音乐
++Weather	天气
++Finance	财经
++Children's Program	儿童节目
++Social Affairs	社会事务
++Religion	宗教
++Phone-In	热线
++Travel	旅游
++Leisure	休闲
++Jazz Music	爵士音乐
++Country Music	乡村音乐
++National Music	民族音乐
++Oldies Music	怀旧音乐
++Folk Music	民谣
++Documentary	纪录片
++TEST	测试
++! ALERT !	! 警报 !
++
++# --- RDS program types (RBDS/North America table, extra names) -------------
++Sports	体育
++Talk	谈话
++Rock	摇滚
++Classic Rock	经典摇滚
++Adult Hits	成人金曲
++Soft Rock	轻摇滚
++Country	乡村
++Oldies	怀旧
++Soft Music	轻音乐
++Nostalgia	怀旧金曲
++Jazz	爵士
++Classical	古典
++Soft R & B	轻柔 R & B
++Foreign Language	外语
++Religious Music	宗教音乐
++Religious Talk	宗教谈话
++Personality	人物
++Public	公共
++College	校园
++Spanish Talk	西语谈话
++Spanish Music	西语音乐
++Hip Hop	嘻哈
