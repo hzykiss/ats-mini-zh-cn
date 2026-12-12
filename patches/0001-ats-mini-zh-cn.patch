@@ -1302,7 +1302,7 @@ index 787a61e..51ed28c 100644
      shorter ? "" : " ",
      VER_APP / 100,
 diff --git a/ats-mini/Web.cpp b/ats-mini/Web.cpp
-index bcbc9bd..3ef5f98 100644
+index bcbc9bd..6be808b 100644
 --- a/ats-mini/Web.cpp
 +++ b/ats-mini/Web.cpp
 @@ -11,6 +11,7 @@
@@ -1601,7 +1601,7 @@ index bcbc9bd..3ef5f98 100644
 +  if(!accessPointSSID.length()) accessPointSSID = receiverName;
 +  const bool stationUp = WiFi.status() == WL_CONNECTED;
 +  String accessPointAddress = WiFi.softAPIP().toString();
-+  if(accessPointAddress == "0.0.0.0") accessPointAddress = "-";
++  if(accessPointAddress == "0.0.0.0") accessPointAddress = "未开启";
 +  String stationSSID = stationUp? WiFi.SSID() : String("-");
 +  String stationAddress = stationUp? WiFi.localIP().toString() : String("-");
 +  String stationSignal = stationUp? String(WiFi.RSSI()) + " dBm" : String("-");

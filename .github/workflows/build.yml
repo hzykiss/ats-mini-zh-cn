@@ -184,6 +184,8 @@ jobs:
           - 完整镜像 \`ats-mini.ino.merged.bin\` 写 0x0 会覆盖 NVS 与 LittleFS
           EOF
           )
+          # 重新打同一个 tag 时先删掉旧 Release，避免 create 因已存在而失败。
+          gh release delete "$tag" --repo "$repo" --yes --cleanup-tag=false >/dev/null 2>&1 || true
           gh release create "$tag" rel/* \
             --repo "$repo" \
             --title "$tag 简体中文固件" \
