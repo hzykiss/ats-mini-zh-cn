@@ -684,7 +684,7 @@ index 75a3e56..d3fb5d5 100644
  	BlePeripheral.cpp BleUartPeripheral.cpp \
  	BleCentral.cpp BleHidCentral.cpp \
 diff --git a/ats-mini/Menu.cpp b/ats-mini/Menu.cpp
-index da4f00a..684557a 100644
+index da4f00a..d73f08b 100644
 --- a/ats-mini/Menu.cpp
 +++ b/ats-mini/Menu.cpp
 @@ -10,6 +10,7 @@
@@ -817,7 +817,15 @@ index da4f00a..684557a 100644
      case CMD_ABOUT:      doAbout(enc);break;
      default:             return(false);
    }
-@@ -1679,6 +1696,51 @@ static void drawMenu(int x, int y)
+@@ -1545,6 +1562,7 @@ bool clickHandler(uint16_t cmd, bool shortPress)
+     case CMD_MEMORY:   clickMemory(memoryIdx, shortPress);break;
+     case CMD_BLEMODE:  clickBleMode(bleModeMenuIdx, shortPress);break;
+     case CMD_WIFIMODE: clickWiFiMode(wifiModeIdx, shortPress);break;
++    case CMD_WIFIDETAIL: currentCmd = CMD_SETTINGS; break;   // 详情页点击＝返回设置列表
+     case CMD_OFFTIMER:
+       if(shortPress)
+       {
+@@ -1679,6 +1697,51 @@ static void drawMenu(int x, int y)
    }
  }
  
@@ -869,7 +877,7 @@ index da4f00a..684557a 100644
  static void drawSettings(int x, int y)
  {
    drawCommon("Settings", x, y, true);
-@@ -1879,6 +1941,24 @@ static void drawUILayout(int x, int y)
+@@ -1879,6 +1942,24 @@ static void drawUILayout(int x, int y)
    }
  }
  
@@ -894,7 +902,7 @@ index da4f00a..684557a 100644
  static void drawRDSMode(int x, int y)
  {
    drawCommon(settings[MENU_RDS], x, y, true);
-@@ -2334,6 +2414,7 @@ void drawSideBar(uint16_t cmd, int x, int y)
+@@ -2334,6 +2415,7 @@ void drawSideBar(uint16_t cmd, int x, int y)
      case CMD_SCAN:       drawScan(x, y);       break;
      case CMD_BAND:       drawBand(x, y);       break;
      case CMD_BANDWIDTH:  drawBandwidth(x, y);  break;
