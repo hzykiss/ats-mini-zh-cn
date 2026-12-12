@@ -26,8 +26,8 @@ OTA_BASE_URL=https://github.com/you/ats-mini-zh-cn-mirror ./build-zh.sh
                                     # 改固件里的更新源（见“固件更新”一节）
 ```
 
-产物：`dist/ats-mini-zh-cn-<固件版本>-<ospi|qspi>.bin`（v3.00：OSPI 2,707,120 字节 /
-QSPI 2,704,864 字节；app 分区 3 MiB，余量约 430 KB）。版本号取自镜像里的 OTA 元数据
+产物：`dist/ats-mini-zh-cn-<固件版本>-<ospi|qspi>.bin`（v3.01：OSPI 2,708,672 字节 /
+QSPI 2,706,416 字节；app 分区 3 MiB，余量约 425 KB）。版本号取自镜像里的 OTA 元数据
 （`VER_APP`），不是 `git describe`，这样文件名与设备比较的 Release tag 一致。
 
 刷写（任选其一）：
@@ -69,7 +69,7 @@ git -C work/ats-mini diff --binary > patches/0001-ats-mini-zh-cn.patch
 echo <新的 tag 或 SHA> > upstream.ref      # 例如 v2.51
 ./build-zh.sh                              # 先确认补丁能打上、能编过
 # 需要发版时再递增补丁里的 VER_APP（见下节），然后
-git tag v3.01 && git push --tags           # 触发 CI 出 Release
+git tag v3.02 && git push --tags           # 触发 CI 出 Release
 ```
 
 ## 固件更新（OTA）与版本号
@@ -92,8 +92,8 @@ git tag v3.01 && git push --tags           # 触发 CI 出 Release
 CI 已经按这个规则命名，并用 `tools/check-ota-metadata.py` 校验 tag 与镜像里的
 `VER_APP`、变体是否一致（不一致直接失败，避免发出去没人能更新）。
 
-**版本号方案**：汉化版用自己的版本线，补丁里 `#define VER_APP 300`（显示 `v3.00-zh`，
-对应上游 v2.50 基线）。每次发版把 `VER_APP` 递增（301 → `v3.01`），保证大于已装版本；
+**版本号方案**：汉化版用自己的版本线，补丁里 `#define VER_APP 301`（显示 `v3.01-zh`，
+对应上游 v2.50 基线）。每次发版把 `VER_APP` 递增（302 → `v3.02`），保证大于已装版本；
 不要退回上游的 2.xx，否则设备永远认为“已是最新”。
 
 > ⚠️ **私有仓库的限制**：GitHub 私有仓库的 Release 匿名取不到（设备没有 token）。
@@ -115,6 +115,29 @@ CI 已经按这个规则命名，并用 `tools/check-ota-metadata.py` 校验 tag
   `ats-mini-<tag>-ospi-ota.bin`、`ats-mini-<tag>-qspi-ota.bin` 以及两个 `*-flash.zip`。
   这就是设备端“检查更新”下载的东西。
 - 手动触发时可填 `upstream_ref`（临时换基线）和 `ota_base_url`（临时换更新源）。
+
+## Web 管理界面（设备热点 10.1.1.1）
+
+`Page*.h` 里的静态 HTML 与 `Web.cpp` 的动态文案已全部汉化，包括：
+
+- 顶部导航：状态 / 存储 / 配置 / Wi-Fi / 更新 / 补丁，页脚显示内部内存与 PSRAM 占用；
+- 状态页：IP、MAC、固件版本、日期时间、波段/频率、信号强度、信噪比、电池电压；
+- **Wi-Fi 页顶部新增「热点与连接详情」**（`/wifi`）：
+
+  | 行 | 含义 | 来源 |
+  | --- | --- | --- |
+  | 热点名称 | 本机热点 SSID（= 接收机名称） | `WiFi.softAPSSID()`，空则 `receiverName` |
+  | 热点地址 | 热点自身 IP（默认 `10.1.1.1`） | `WiFi.softAPIP()`，未开启显示 `-` |
+  | 热点客户端 | 已连到热点的人数 | `WiFi.softAPgetStationNum()` |
+  | 已连接 Wi-Fi | 作为客户端连上的路由器 SSID | `WiFi.SSID()`，未连显示 `-` |
+  | 本机地址 | 从路由器 DHCP 拿到的地址 | `WiFi.localIP()` |
+  | 信号强度 | 与路由器的 RSSI | `WiFi.RSSI()` |
+  | MAC 地址 | 无线网卡 MAC | `getMACAddress()` |
+
+  这样「热点叫什么、我拿到什么地址、连的是哪个 AP」在 AP+Connect / Connect 模式下都能直接看到；
+- 配置 / 存储 / 更新 / 补丁页的所有表头、按钮、说明与错误提示均为中文，选项值复用设备端
+  翻译表（`zh_CN.tsv`），所以下拉框里也是「关闭 / 仅热点 / 热点+连接 / 连接 / 仅同步」这类中文；
+- 网页内的动态文案通过 `zhTextForce()` 强制查表，不受设备语言开关影响。
 
 ## 语言切换（设置 → 语言 / Language）
 
@@ -173,12 +196,17 @@ CI 已经按这个规则命名，并用 `tools/check-ota-metadata.py` 校验 tag
 | `ats-mini/Localization.cpp` | 查表（二分）+ 动态串规则 + 按字号选 CJK 字体 |
 | `ats-mini/LocalizationTable.h` | 由 `i18n/gen_table.py` 从 TSV 生成，勿手改 |
 | `ats-mini/i18n/zh_CN.tsv` | **翻译源文件**（英文<TAB>中文） |
-| `ats-mini/Common.h` | `extern LGFX_Sprite spr;` → `extern ZhSprite spr;`；`LANG_EN/LANG_ZH`；`OTA_BASE_URL`；`VER_APP` 300 |
+| `ats-mini/Common.h` | `extern LGFX_Sprite spr;` → `extern ZhSprite spr;`；`LANG_EN/LANG_ZH`；`OTA_BASE_URL`；`VER_APP` 301 |
 | `ats-mini/Ota.cpp` | 检查更新 / 取 tag / 下载地址改用 `OTA_BASE_URL`（不再连上游） |
 | `ats-mini/Utils.cpp` | 版本串加 `-zh` 后缀（`v3.00-zh`），和上游固件一眼可分 |
 | `ats-mini/ats-mini.ino` | sprite 实例类型；`languageIdx` 默认值；5 条启动早期错误文案 |
 | `ats-mini/Menu.h` / `Menu.cpp` | 设置菜单第一项「语言」、`doLanguage()`/`drawLanguage()` |
 | `ats-mini/Storage.cpp` | 语言设置的 NVS 读写（`Language`），加载后同步 `zhSetActive()` |
+| `ats-mini/PageCommon.h` / `PageStatus.h` | Web 导航、状态页、页脚内存信息汉化 |
+| `ats-mini/PageWiFi.h` | Wi-Fi 页汉化 + 新增「热点与连接详情」区块 |
+| `ats-mini/PageConfig.h` / `PageMemory.h` | 配置页 / 存储页（含表格、按钮、JS 提示）汉化 |
+| `ats-mini/PagePatches.h` / `PageUpdate.h` | 补丁页 / 更新页汉化 |
+| `ats-mini/Web.cpp` | 网页里的动态文案（选项值、OTA 状态、各种错误提示）走 `zhTextForce()` |
 | `ats-mini/Makefile` | 登记新增源文件 |
 
 `ZhSprite` 只重写 `drawString`/`textWidth`：纯 ASCII 串走原来的 Font2/Font4（外观不变），
@@ -196,9 +224,12 @@ CI 已经按这个规则命名，并用 `tools/check-ota-metadata.py` 校验 tag
 - 主菜单 / 设置菜单 / 所有选项值（模式、波段、步进、带宽、AGC、RDS、睡眠、USB/TCP/蓝牙/Wi-Fi…）
 - 侧栏状态信息（步进、带宽、衰减、音量、定时、静音…）
 - 提示、错误、OTA 更新、EiBi 时间表、关于页、RDS 节目类型
+- **AP 管理 Web 界面**（导航、状态、存储、配置、Wi-Fi、更新、补丁，以及各项错误提示）
 - 启动早期的 5 条错误文案（PSRAM / Si4732 / QSPI-OSPI 版本提示等）
 
-未包含：Web 配置页面（`Page*.h` 里的 HTML），保持原样。
+Web 界面固定中文，不跟随设备的「设置 → 语言」开关（页面是编译进固件的静态 HTML，
+做双语会翻倍占空间）；按需在设备上切英文时，网页仍是中文。
+
 技术单位与专有名词（MHz/kHz/dB/dBuV/AGC/AVC/PI/CAT TS-2000/UTC 偏移等）保留英文。
 
 ## 已知限制

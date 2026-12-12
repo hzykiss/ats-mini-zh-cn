@@ -1,5 +1,5 @@
 diff --git a/ats-mini/Common.h b/ats-mini/Common.h
-index ef9488f..0bd3806 100644
+index ef9488f..9b00f7e 100644
 --- a/ats-mini/Common.h
 +++ b/ats-mini/Common.h
 @@ -4,6 +4,7 @@
@@ -25,7 +25,7 @@ index ef9488f..0bd3806 100644
  #define AUTHORS_LINE4  "Marat Fayzullin"
  
 -#define VER_APP        250  // Firmware version
-+#define VER_APP        300  // Firmware version (zh fork; OTA 需要大于已装版本才能提示更新)
++#define VER_APP        301  // Firmware version (zh fork; OTA 需要大于已装版本才能提示更新)
  #define VER_OTA          1  // OTA compatibility; bump when a full USB flash is required
  #define VER_SETTINGS    71  // Settings version
  #define VER_MEMORIES    71  // Memories version
@@ -52,10 +52,10 @@ index ef9488f..0bd3806 100644
  extern bool dialVolume;
 diff --git a/ats-mini/Localization.cpp b/ats-mini/Localization.cpp
 new file mode 100644
-index 0000000..f22bc83
+index 0000000..4c0468b
 --- /dev/null
 +++ b/ats-mini/Localization.cpp
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,267 @@
 +// On-screen UI localization (Simplified Chinese).
 +
 +#include "Localization.h"
@@ -241,9 +241,9 @@ index 0000000..f22bc83
 +
 +void zhSetActive(bool enabled) { zhEnabled = enabled; }
 +
-+const char *zhText(const char *text)
++static const char *zhTranslate(const char *text)
 +{
-+  if (!zhEnabled || !text || !*text)
++  if (!text || !*text)
 +    return text;
 +
 +  const char *translated = lookupExact(text);
@@ -265,6 +265,18 @@ index 0000000..f22bc83
 +    return pattern;
 +
 +  return text;
++}
++
++const char *zhText(const char *text)
++{
++  return zhEnabled ? zhTranslate(text) : text;
++}
++
++// Web admin pages are always Chinese, so they use the table regardless of the
++// on-device language switch.
++const char *zhTextForce(const char *text)
++{
++  return zhTranslate(text);
 +}
 +
 +// Rough pixel width of `text` when drawn with a 16 px (cjk=16) or 24 px
@@ -313,10 +325,10 @@ index 0000000..f22bc83
 +}
 diff --git a/ats-mini/Localization.h b/ats-mini/Localization.h
 new file mode 100644
-index 0000000..17355cd
+index 0000000..c7d83aa
 --- /dev/null
 +++ b/ats-mini/Localization.h
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,82 @@
 +// On-screen UI localization (Simplified Chinese).
 +//
 +// This file is part of the zh-CN patch: it is self-contained so that the
@@ -332,6 +344,11 @@ index 0000000..17355cd
 +const char *zhText(const char *text);
 +
 +inline const char *zhText(const String &text) { return zhText(text.c_str()); }
++
++// Same lookup, but ignores the on-device language switch (used by the web UI,
++// whose pages are compiled-in Chinese).
++const char *zhTextForce(const char *text);
++inline const char *zhTextForce(const String &text) { return zhTextForce(text.c_str()); }
 +
 +// Global switch driven by Settings > Language.  When disabled every helper
 +// behaves as if no translation exists, so the UI stays in English.
@@ -814,6 +831,434 @@ index 7c1180c..b15d0cf 100644
                 "/ats-mini-" + tag + "-" + otaVariantNames[otaMetadata.variant] + "-ota.bin";
  
    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+diff --git a/ats-mini/PageCommon.h b/ats-mini/PageCommon.h
+index 35d2249..b6aa5fe 100644
+--- a/ats-mini/PageCommon.h
++++ b/ats-mini/PageCommon.h
+@@ -27,8 +27,8 @@ static const char pageStart[] PROGMEM = R"HTML(<!DOCTYPE HTML>
+ 
+ static const char pageEnd[] PROGMEM = R"HTML(
+ <FOOTER CLASS="HEAP">
+-  Internal heap: {{heap_used}} KiB used / {{heap_free}} KiB free &middot;
+-  PSRAM: {{psram_used}} KiB used / {{psram_free}} KiB free (at page render)
++  内部内存：已用 {{heap_used}} KiB / 空闲 {{heap_free}} KiB &middot;
++  PSRAM：已用 {{psram_used}} KiB / 空闲 {{psram_free}} KiB（渲染本页时）
+ </FOOTER>
+ </BODY>
+ </HTML>
+@@ -38,12 +38,12 @@ static void webNavigation(String &out, const char *activePage)
+ {
+   static const struct { const char *name; const char *path; } pages[] =
+   {
+-    {"Status", "/"},
+-    {"Memory", "/memory"},
+-    {"Config", "/config"},
++    {"状态", "/"},
++    {"存储", "/memory"},
++    {"配置", "/config"},
+     {"Wi-Fi", "/wifi"},
+-    {"Update", "/update"},
+-    {"Patches", "/patches"},
++    {"更新", "/update"},
++    {"补丁", "/patches"},
+   };
+   out += R"HTML(<P ALIGN="CENTER">)HTML";
+   for(size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++)
+diff --git a/ats-mini/PageConfig.h b/ats-mini/PageConfig.h
+index b0e9bb0..2054fb4 100644
+--- a/ats-mini/PageConfig.h
++++ b/ats-mini/PageConfig.h
+@@ -3,58 +3,58 @@
+ 
+ #include <Arduino.h>
+ 
+-static const char pageConfigTitle[] PROGMEM = "ATS-Mini Config";
++static const char pageConfigTitle[] PROGMEM = "ATS-Mini 配置";
+ 
+ static const char pageConfig[] PROGMEM = R"HTML(<H1>{{title}}</H1>
+ {{{navigation}}}
+ <FORM ACTION="/setconfig" METHOD="POST" ENCTYPE="multipart/form-data" ONSUBMIT="browserDateTime(true)">
+   <TABLE COLUMNS="2">
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Date/Time</TH></TR>
+-    <TR><TD CLASS="LABEL">Use Browser Date/Time</TD><TD><INPUT TYPE="CHECKBOX" ID="browserdatetime" ONCHANGE="browserDateTime()"></TD></TR>
+-    <TR><TD CLASS="LABEL">UTC Date/Time</TD><TD><INPUT TYPE="TEXT" ID="datetime" NAME="datetime" PLACEHOLDER="YYYY-mm-dd HH:MM:SS"></TD></TR>
+-    <TR><TD CLASS="LABEL">Time Zone</TD><TD><SELECT ID="utcoffset" NAME="utcoffset">{{{utc_options}}}</SELECT></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">UI</TH></TR>
+-    <TR><TD CLASS="LABEL">UI Layout</TD><TD><SELECT NAME="uilayout">{{{layout_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">Theme</TD><TD><SELECT NAME="theme">{{{theme_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">Reverse Scrolling</TD><TD><INPUT TYPE="CHECKBOX" NAME="scroll" VALUE="on" {{scroll}}></TD></TR>
+-    <TR><TD CLASS="LABEL">Encoder Acceleration</TD><TD><INPUT TYPE="CHECKBOX" NAME="encoderacceleration" VALUE="on" {{encoder_acceleration}}></TD></TR>
+-    <TR><TD CLASS="LABEL">Zoomed Menu</TD><TD><INPUT TYPE="CHECKBOX" NAME="zoom" VALUE="on" {{zoom}}></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Radio</TH></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">日期时间</TH></TR>
++    <TR><TD CLASS="LABEL">使用浏览器日期时间</TD><TD><INPUT TYPE="CHECKBOX" ID="browserdatetime" ONCHANGE="browserDateTime()"></TD></TR>
++    <TR><TD CLASS="LABEL">UTC 日期时间</TD><TD><INPUT TYPE="TEXT" ID="datetime" NAME="datetime" PLACEHOLDER="YYYY-mm-dd HH:MM:SS"></TD></TR>
++    <TR><TD CLASS="LABEL">时区</TD><TD><SELECT ID="utcoffset" NAME="utcoffset">{{{utc_options}}}</SELECT></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">界面</TH></TR>
++    <TR><TD CLASS="LABEL">界面布局</TD><TD><SELECT NAME="uilayout">{{{layout_options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">主题</TD><TD><SELECT NAME="theme">{{{theme_options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">反向滚动</TD><TD><INPUT TYPE="CHECKBOX" NAME="scroll" VALUE="on" {{scroll}}></TD></TR>
++    <TR><TD CLASS="LABEL">编码器加速</TD><TD><INPUT TYPE="CHECKBOX" NAME="encoderacceleration" VALUE="on" {{encoder_acceleration}}></TD></TR>
++    <TR><TD CLASS="LABEL">菜单放大</TD><TD><INPUT TYPE="CHECKBOX" NAME="zoom" VALUE="on" {{zoom}}></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">收音</TH></TR>
+     <TR><TD CLASS="LABEL">RDS</TD><TD><SELECT NAME="rds">{{{rds_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">FM Region</TD><TD><SELECT NAME="fmregion">{{{region_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">FM Stereo</TD><TD><SELECT NAME="fmstereo">{{{stereo_options}}}</SELECT></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Power</TH></TR>
+-    <TR><TD CLASS="LABEL">Brightness</TD><TD><INPUT TYPE="NUMBER" NAME="brightness" MIN="10" MAX="255" STEP="5" VALUE="{{brightness}}" REQUIRED></TD></TR>
+-    <TR><TD CLASS="LABEL">Sleep Timer</TD><TD><INPUT TYPE="NUMBER" NAME="sleeptimer" MIN="0" MAX="255" STEP="5" VALUE="{{sleep_timer}}" REQUIRED><BR><SMALL>Seconds; 0 disables sleep</SMALL></TD></TR>
+-    <TR><TD CLASS="LABEL">Sleep Mode</TD><TD><SELECT NAME="sleepmode">{{{sleep_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">Off Timer</TD><TD><INPUT TYPE="NUMBER" NAME="offtimer" MIN="0" MAX="240" STEP="5" VALUE="{{off_timer}}" REQUIRED><BR><SMALL>Minutes; 0 disables shutdown. Changing the duration restarts the timer.</SMALL></TD></TR>
+-    <TR><TD CLASS="LABEL">Wi-Fi TX Power</TD><TD><SELECT NAME="wifipower">{{{wifi_power_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">Bluetooth LE TX Power</TD><TD><SELECT NAME="blepower">{{{ble_power_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">Speaker Amp Class</TD><TD><SELECT NAME="ampclass" {{amp_disabled}}><OPTION VALUE="0">AB</OPTION><OPTION VALUE="1" {{amp_d}}>D</OPTION></SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL"><LABEL FOR="batteryvoltage">Measured Battery Voltage</LABEL></TD><TD>
++    <TR><TD CLASS="LABEL">FM 区域</TD><TD><SELECT NAME="fmregion">{{{region_options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">FM 立体声</TD><TD><SELECT NAME="fmstereo">{{{stereo_options}}}</SELECT></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">电源</TH></TR>
++    <TR><TD CLASS="LABEL">亮度</TD><TD><INPUT TYPE="NUMBER" NAME="brightness" MIN="10" MAX="255" STEP="5" VALUE="{{brightness}}" REQUIRED></TD></TR>
++    <TR><TD CLASS="LABEL">睡眠定时</TD><TD><INPUT TYPE="NUMBER" NAME="sleeptimer" MIN="0" MAX="255" STEP="5" VALUE="{{sleep_timer}}" REQUIRED><BR><SMALL>单位：秒；0 表示不定时</SMALL></TD></TR>
++    <TR><TD CLASS="LABEL">睡眠模式</TD><TD><SELECT NAME="sleepmode">{{{sleep_options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">关机定时</TD><TD><INPUT TYPE="NUMBER" NAME="offtimer" MIN="0" MAX="240" STEP="5" VALUE="{{off_timer}}" REQUIRED><BR><SMALL>单位：分钟；0 表示不自动关机。修改时长会重新计时。</SMALL></TD></TR>
++    <TR><TD CLASS="LABEL">Wi-Fi 发射功率</TD><TD><SELECT NAME="wifipower">{{{wifi_power_options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">蓝牙 LE 发射功率</TD><TD><SELECT NAME="blepower">{{{ble_power_options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">扬声器功放类型</TD><TD><SELECT NAME="ampclass" {{amp_disabled}}><OPTION VALUE="0">AB</OPTION><OPTION VALUE="1" {{amp_d}}>D</OPTION></SELECT></TD></TR>
++    <TR><TD CLASS="LABEL"><LABEL FOR="batteryvoltage">实测电池电压</LABEL></TD><TD>
+       <INPUT TYPE="NUMBER" ID="batteryvoltage" NAME="batteryvoltage" MIN="0" MAX="4.20" STEP="0.001">
+-      <BR><SMALL>Receiver reads {{battery_voltage}} V. Unplug USB and enter a multimeter reading (3.00–4.20 V) to calibrate. Enter 0 to restore the default.</SMALL>
++      <BR><SMALL>当前读数 {{battery_voltage}} V。拔掉 USB，用万用表测得实际电压（3.00–4.20 V）填入即可校准；填 0 恢复默认。</SMALL>
+     </TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Connectivity</TH></TR>
+-    <TR><TD CLASS="LABEL"><LABEL FOR="receivername">Receiver Name</LABEL></TD><TD>
++    <TR><TH COLSPAN="2" CLASS="HEADING">连接</TH></TR>
++    <TR><TD CLASS="LABEL"><LABEL FOR="receivername">接收机名称</LABEL></TD><TD>
+       <INPUT TYPE="text" ID="receivername" NAME="receivername" VALUE="{{receiver_name}}" PLACEHOLDER="{{default_name}}" MAXLENGTH="{{name_max}}" PATTERN="[A-Za-z0-9]([A-Za-z0-9 \-]*[A-Za-z0-9])?">
+-      <BR><SMALL>Wi-Fi AP, mDNS and Bluetooth. Use up to {{name_max}} letters (A–Z, a–z), digits, spaces or hyphens. Start and end with a letter or digit. Spaces become hyphens in mDNS. Clear for {{default_name}}. Applies after restart. {{name_notice}}</SMALL>
++      <BR><SMALL>用于 Wi-Fi 热点、mDNS 与蓝牙名称。最多 {{name_max}} 个字母（A–Z、a–z）、数字、空格或连字符，首尾须为字母或数字；空格在 mDNS 里会变成连字符。留空则使用 {{default_name}}。重启后生效。{{name_notice}}</SMALL>
+     </TD></TR>
+-    <TR><TD CLASS="LABEL">USB Mode</TD><TD><SELECT NAME="usbmode">{{{usb_options}}}</SELECT></TD></TR>
+-    <TR><TD CLASS="LABEL">TCP Mode</TD><TD><SELECT NAME="tcpmode">{{{tcp_options}}}</SELECT><BR><SMALL>Listens on port 60000; requires Wi-Fi</SMALL></TD></TR>
+-    <TR><TD CLASS="LABEL">Bluetooth Mode</TD><TD><SELECT NAME="blemode">{{{ble_options}}}</SELECT></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Hardware</TH></TR>
+-    <TR><TD CLASS="LABEL">Audio Clamp</TD><TD><INPUT TYPE="CHECKBOX" NAME="audioclamp" VALUE="on" {{audio_clamp}}><BR><SMALL>Enable if the receiver has an audio clamp circuit</SMALL></TD></TR>
+-    <TR><TD CLASS="LABEL">Automatic Antenna Capacitor</TD><TD><INPUT TYPE="CHECKBOX" NAME="autoantcap" VALUE="on" {{auto_ant_cap}}><BR><SMALL>For MW1, MW2, MW3 and 160 m bands. Only works on receivers without a Hi-Z input circuit.</SMALL></TD></TR>
+-    <TR><TD CLASS="LABEL">Half-step Encoder</TD><TD><INPUT TYPE="CHECKBOX" NAME="encoderhalfstep" VALUE="on" {{half_step}}></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Splash Screen</TH></TR>
+-    <TR><TD CLASS="LABEL">Current Image</TD><TD>{{{splash}}}</TD></TR>
++    <TR><TD CLASS="LABEL">USB 模式</TD><TD><SELECT NAME="usbmode">{{{usb_options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">TCP 模式</TD><TD><SELECT NAME="tcpmode">{{{tcp_options}}}</SELECT><BR><SMALL>监听 60000 端口；需要 Wi-Fi</SMALL></TD></TR>
++    <TR><TD CLASS="LABEL">蓝牙模式</TD><TD><SELECT NAME="blemode">{{{ble_options}}}</SELECT></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">硬件</TH></TR>
++    <TR><TD CLASS="LABEL">音频钳位电路</TD><TD><INPUT TYPE="CHECKBOX" NAME="audioclamp" VALUE="on" {{audio_clamp}}><BR><SMALL>接收机有音频钳位电路时启用</SMALL></TD></TR>
++    <TR><TD CLASS="LABEL">自动天线电容</TD><TD><INPUT TYPE="CHECKBOX" NAME="autoantcap" VALUE="on" {{auto_ant_cap}}><BR><SMALL>用于 MW1、MW2、MW3 与 160 m 波段；仅对没有 Hi-Z 输入电路的接收机有效。</SMALL></TD></TR>
++    <TR><TD CLASS="LABEL">半步编码器</TD><TD><INPUT TYPE="CHECKBOX" NAME="encoderhalfstep" VALUE="on" {{half_step}}></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">开机画面</TH></TR>
++    <TR><TD CLASS="LABEL">当前图片</TD><TD>{{{splash}}}</TD></TR>
+     <TR>
+-      <TD CLASS="LABEL">Upload PNG</TD>
+-      <TD><INPUT TYPE="FILE" NAME="splash" ACCEPT=".png"><BR><SMALL>Required resolution: {{resolution}} pixels; maximum size: 512 KB</SMALL></TD>
++      <TD CLASS="LABEL">上传 PNG</TD>
++      <TD><INPUT TYPE="FILE" NAME="splash" ACCEPT=".png"><BR><SMALL>分辨率必须为 {{resolution}} 像素；最大 512 KB</SMALL></TD>
+     </TR>
+-    <TR><TD CLASS="LABEL">Delete Image</TD><TD><INPUT TYPE="CHECKBOX" NAME="deletesplash" VALUE="on"></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="Save"></TH></TR>
++    <TR><TD CLASS="LABEL">删除图片</TD><TD><INPUT TYPE="CHECKBOX" NAME="deletesplash" VALUE="on"></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="保存"></TH></TR>
+   </TABLE>
+ </FORM>
+ <SCRIPT>
+@@ -74,7 +74,7 @@ function browserDateTime(submit) {
+ </SCRIPT>
+ )HTML";
+ 
+-static const char pageSplash[] PROGMEM = R"HTML(<IMG SRC="/splash.png?{{version}}" ALT="Current splash screen" STYLE="max-width:100%;height:auto;">)HTML";
++static const char pageSplash[] PROGMEM = R"HTML(<IMG SRC="/splash.png?{{version}}" ALT="当前开机画面" STYLE="max-width:100%;height:auto;">)HTML";
+ 
+ static const char pageConfigThemeOption[] PROGMEM = R"HTML(<OPTION VALUE="{{value}}" {{selected}}>{{label}}</OPTION>)HTML";
+ 
+diff --git a/ats-mini/PageMemory.h b/ats-mini/PageMemory.h
+index 836e117..7f6bf50 100644
+--- a/ats-mini/PageMemory.h
++++ b/ats-mini/PageMemory.h
+@@ -3,7 +3,7 @@
+ 
+ #include <Arduino.h>
+ 
+-static const char pageMemoryTitle[] PROGMEM = "ATS-Mini Memory";
++static const char pageMemoryTitle[] PROGMEM = "ATS-Mini 存储";
+ 
+ static const char pageMemory[] PROGMEM = R"HTML(<STYLE>
+   TABLE.MEMORY { border-collapse: collapse; margin-bottom: 1em; }
+@@ -26,16 +26,16 @@ static const char pageMemory[] PROGMEM = R"HTML(<STYLE>
+ </STYLE>
+ <H1>{{title}}</H1>
+ {{{navigation}}}
+-<P CLASS="MEMORY-HELP">Edit frequencies in Hz (0 clears a slot). Names: up to 9 printable ASCII characters.
+-Use the up/down buttons to reorder slots. Press Save to apply changes.</P>
++<P CLASS="MEMORY-HELP">频率按 Hz 填写（填 0 即清空该位置）。名称最多 9 个可打印 ASCII 字符。
++用上下按钮调整顺序，最后按“保存”生效。</P>
+ <FORM ID="memories" METHOD="post" ACTION="/memory" AUTOCOMPLETE="on" ONINPUT="changed()">
+   {{{toolbar}}}
+   <P ID="memory-status" ROLE="status"></P>
+   <INPUT TYPE="file" ID="memory-file" ACCEPT=".json,application/json" HIDDEN>
+   <TABLE CLASS="MEMORY">
+     <THEAD><TR>
+-      <TH SCOPE="col" ARIA-LABEL="Slot">#</TH><TH SCOPE="col">Name</TH><TH SCOPE="col">Band</TH>
+-      <TH SCOPE="col">Frequency (Hz)</TH><TH SCOPE="col">Mode</TH><TH SCOPE="col">Move</TH>
++      <TH SCOPE="col" ARIA-LABEL="序号">#</TH><TH SCOPE="col">名称</TH><TH SCOPE="col">波段</TH>
++      <TH SCOPE="col">频率（Hz）</TH><TH SCOPE="col">模式</TH><TH SCOPE="col">排序</TH>
+     </TR></THEAD>
+     <TBODY>{{{rows}}}</TBODY>
+   </TABLE>
+@@ -55,20 +55,20 @@ const read = () => rows.map(row => Object.fromEntries(fields.map(field =>
+   [field, field === 'freq' ? Number(cell(row, field).value) : cell(row, field).value])));
+ 
+ function changed() {
+-  form.querySelectorAll('.MEMORY-STATE').forEach(label => label.textContent = 'Unsaved changes');
++  form.querySelectorAll('.MEMORY-STATE').forEach(label => label.textContent = '改动尚未保存');
+   status.textContent = '';
+ }
+ 
+ function validateImport(data) {
+   if(!Array.isArray(data) || data.length !== rows.length)
+-    throw Error('The file must contain exactly ' + rows.length + ' memory slots.');
++    throw Error('文件中必须正好包含 ' + rows.length + ' 个存储位。');
+   return data.map((m, i) => {
+     const name = m?.name === undefined ? '' : m.name;
+     if(!m || !bandNames.includes(m.band) ||
+        !modeNames.includes(m.mode) ||
+        typeof name !== 'string' || !/^[\x20-\x7e]{0,9}$/.test(name) ||
+        !Number.isInteger(m.freq) || m.freq < 0 || m.freq > 4294967295)
+-      throw Error('Slot ' + (i + 1) + ': invalid memory.');
++      throw Error('第 ' + (i + 1) + ' 位：存储数据无效。');
+     return {band: m.band, freq: m.freq, mode: m.mode, name};
+   });
+ }
+@@ -91,11 +91,11 @@ function exportMemories() {
+ file.addEventListener('change', async () => {
+   if(!file.files.length) return;
+   try {
+-    if(file.files[0].size > 65536) throw Error('The memory file is too large.');
++    if(file.files[0].size > 65536) throw Error('文件太大。');
+     const data = validateImport(JSON.parse(await file.files[0].text()));
+     rows.forEach((row, i) => fields.forEach(field => cell(row, field).value = data[i][field]));
+     changed();
+-  } catch(error) { status.textContent = 'Import failed: ' + error.message; }
++  } catch(error) { status.textContent = '导入失败：' + error.message; }
+   file.value = '';
+ });
+ 
+@@ -116,20 +116,20 @@ function moveRow(button, direction) {
+ )HTML";
+ 
+ static const char pageMemoryToolbar[] PROGMEM = R"HTML(<DIV CLASS="MEMORY-NAV">
+-    <A HREF="#" ONCLICK="exportMemories(); return false;">Export</A>
+-    <A HREF="#memory-file" ONCLICK="file.click(); return false;">Import</A>
+-    <BUTTON TYPE="submit">Save</BUTTON><SPAN CLASS="MEMORY-STATE" ROLE="status"></SPAN>
++    <A HREF="#" ONCLICK="exportMemories(); return false;">导出</A>
++    <A HREF="#memory-file" ONCLICK="file.click(); return false;">导入</A>
++    <BUTTON TYPE="submit">保存</BUTTON><SPAN CLASS="MEMORY-STATE" ROLE="status"></SPAN>
+   </DIV>)HTML";
+ 
+ static const char pageMemoryRow[] PROGMEM = R"HTML(<TR>
+   <TH SCOPE="row">{{slot}}</TH>
+-  <TD><INPUT DATA-FIELD="name" NAME="name{{index}}" VALUE="{{name}}" ARIA-LABEL="Name" SIZE="9" MAXLENGTH="9" PATTERN="[ -~]{0,9}"></TD>
+-  <TD><SELECT DATA-FIELD="band" NAME="band{{index}}" ARIA-LABEL="Band"><OPTION VALUE=""></OPTION>{{{bands}}}</SELECT></TD>
+-  <TD><INPUT DATA-FIELD="freq" NAME="freq{{index}}" VALUE="{{frequency}}" ARIA-LABEL="Frequency in Hz" TYPE="number" MIN="0" MAX="4294967295" REQUIRED></TD>
+-  <TD><SELECT DATA-FIELD="mode" NAME="mode{{index}}" ARIA-LABEL="Mode"><OPTION VALUE=""></OPTION>{{{modes}}}</SELECT></TD>
++  <TD><INPUT DATA-FIELD="name" NAME="name{{index}}" VALUE="{{name}}" ARIA-LABEL="名称" SIZE="9" MAXLENGTH="9" PATTERN="[ -~]{0,9}"></TD>
++  <TD><SELECT DATA-FIELD="band" NAME="band{{index}}" ARIA-LABEL="波段"><OPTION VALUE=""></OPTION>{{{bands}}}</SELECT></TD>
++  <TD><INPUT DATA-FIELD="freq" NAME="freq{{index}}" VALUE="{{frequency}}" ARIA-LABEL="频率（Hz）" TYPE="number" MIN="0" MAX="4294967295" REQUIRED></TD>
++  <TD><SELECT DATA-FIELD="mode" NAME="mode{{index}}" ARIA-LABEL="模式"><OPTION VALUE=""></OPTION>{{{modes}}}</SELECT></TD>
+   <TD CLASS="MOVE">
+-    <BUTTON TYPE="button" ONCLICK="moveRow(this, -1)" TITLE="Move up" ARIA-LABEL="Move slot {{slot}} up" {{up_disabled}}>&#8593;</BUTTON>
+-    <BUTTON TYPE="button" ONCLICK="moveRow(this, 1)" TITLE="Move down" ARIA-LABEL="Move slot {{slot}} down" {{down_disabled}}>&#8595;</BUTTON>
++    <BUTTON TYPE="button" ONCLICK="moveRow(this, -1)" TITLE="上移" ARIA-LABEL="上移第 {{slot}} 位" {{up_disabled}}>&#8593;</BUTTON>
++    <BUTTON TYPE="button" ONCLICK="moveRow(this, 1)" TITLE="下移" ARIA-LABEL="下移第 {{slot}} 位" {{down_disabled}}>&#8595;</BUTTON>
+   </TD>
+ </TR>
+ )HTML";
+diff --git a/ats-mini/PagePatches.h b/ats-mini/PagePatches.h
+index 501edd3..280644b 100644
+--- a/ats-mini/PagePatches.h
++++ b/ats-mini/PagePatches.h
+@@ -3,7 +3,7 @@
+ 
+ #include <Arduino.h>
+ 
+-static const char pagePatchesTitle[] PROGMEM = "ATS-Mini SI4732 Patches (Experimental)";
++static const char pagePatchesTitle[] PROGMEM = "ATS-Mini SI4732 补丁（实验）";
+ 
+ static const char pagePatches[] PROGMEM = R"HTML(<H1>{{title}}</H1>
+ {{{navigation}}}
+@@ -11,15 +11,15 @@ static const char pagePatches[] PROGMEM = R"HTML(<H1>{{title}}</H1>
+ <FORM METHOD="POST" ACTION="/patches">
+   <INPUT TYPE="HIDDEN" NAME="action" VALUE="select">
+   <TABLE COLUMNS="2">
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Active Patch Set</TH></TR>
+-    <TR><TD CLASS="LABEL"><LABEL FOR="patchslot">Patch Set</LABEL></TD><TD><SELECT ID="patchslot" NAME="slot" {{disabled}}>{{{options}}}</SELECT></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="Apply" {{disabled}}></TH></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">当前补丁集</TH></TR>
++    <TR><TD CLASS="LABEL"><LABEL FOR="patchslot">补丁集</LABEL></TD><TD><SELECT ID="patchslot" NAME="slot" {{disabled}}>{{{options}}}</SELECT></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="应用" {{disabled}}></TH></TR>
+   </TABLE>
+ </FORM>
+ {{{sets}}}
+ )HTML";
+ 
+-static const char pagePatchesBusy[] PROGMEM = R"HTML(<TABLE COLUMNS="1"><TR><TD CLASS="CENTER">A patch request is in progress.</TD></TR></TABLE>)HTML";
++static const char pagePatchesBusy[] PROGMEM = R"HTML(<TABLE COLUMNS="1"><TR><TD CLASS="CENTER">正在处理补丁请求。</TD></TR></TABLE>)HTML";
+ 
+ static const char pagePatchSet[] PROGMEM = R"HTML(<FORM METHOD="POST" ACTION="/patches" ENCTYPE="multipart/form-data">
+   <!-- Slot and action must precede the file for upload callbacks. -->
+@@ -27,19 +27,19 @@ static const char pagePatchSet[] PROGMEM = R"HTML(<FORM METHOD="POST" ACTION="/p
+   <INPUT TYPE="HIDDEN" NAME="action" VALUE="upload">
+   <TABLE COLUMNS="2">
+     <TR><TH COLSPAN="2" CLASS="HEADING">{{name}}</TH></TR>
+-    <TR><TD CLASS="LABEL">Installed Patches</TD><TD>{{installed}}</TD></TR>
+-    <TR><TD CLASS="LABEL"><LABEL FOR="patchmode{{slot}}">Mode</LABEL></TD><TD><SELECT ID="patchmode{{slot}}" NAME="mode" {{disabled}}>{{{options}}}</SELECT></TD></TR>
++    <TR><TD CLASS="LABEL">已装补丁</TD><TD>{{installed}}</TD></TR>
++    <TR><TD CLASS="LABEL"><LABEL FOR="patchmode{{slot}}">模式</LABEL></TD><TD><SELECT ID="patchmode{{slot}}" NAME="mode" {{disabled}}>{{{options}}}</SELECT></TD></TR>
+     <TR>
+-      <TD CLASS="LABEL"><LABEL FOR="patchfile{{slot}}">Upload Patch</LABEL></TD>
+-      <TD><INPUT TYPE="FILE" ID="patchfile{{slot}}" NAME="patch" ACCEPT=".bin" {{disabled}}><BR><SMALL>One .bin file at a time; maximum size: 32 KiB</SMALL></TD>
++      <TD CLASS="LABEL"><LABEL FOR="patchfile{{slot}}">上传补丁</LABEL></TD>
++      <TD><INPUT TYPE="FILE" ID="patchfile{{slot}}" NAME="patch" ACCEPT=".bin" {{disabled}}><BR><SMALL>一次一个 .bin 文件，最大 32 KiB</SMALL></TD>
+     </TR>
+     {{{delete}}}
+-    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="Save" {{disabled}}></TH></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="保存" {{disabled}}></TH></TR>
+   </TABLE>
+ </FORM>
+ )HTML";
+ 
+-static const char pagePatchDelete[] PROGMEM = R"HTML(<TR><TD CLASS="LABEL"><LABEL FOR="patchdelete{{slot}}">Delete set</LABEL></TD><TD><INPUT TYPE="CHECKBOX" ID="patchdelete{{slot}}" NAME="delete" VALUE="on" {{disabled}}></TD></TR>)HTML";
++static const char pagePatchDelete[] PROGMEM = R"HTML(<TR><TD CLASS="LABEL"><LABEL FOR="patchdelete{{slot}}">删除该集</LABEL></TD><TD><INPUT TYPE="CHECKBOX" ID="patchdelete{{slot}}" NAME="delete" VALUE="on" {{disabled}}></TD></TR>)HTML";
+ 
+ static const char pagePatchOption[] PROGMEM = R"HTML(<OPTION VALUE="{{value}}" {{selected}}>{{label}}</OPTION>)HTML";
+ 
+diff --git a/ats-mini/PageStatus.h b/ats-mini/PageStatus.h
+index 201a544..6ea55d9 100644
+--- a/ats-mini/PageStatus.h
++++ b/ats-mini/PageStatus.h
+@@ -3,22 +3,22 @@
+ 
+ #include <Arduino.h>
+ 
+-static const char pageStatusTitle[] PROGMEM = "ATS-Mini Status";
++static const char pageStatusTitle[] PROGMEM = "ATS-Mini 状态";
+ 
+ static const char pageStatus[] PROGMEM = R"HTML(<H1>{{title}}</H1>
+ {{{navigation}}}
+ <TABLE COLUMNS="2">
+-  <TR><TD CLASS="LABEL">IP Address</TD><TD><A HREF="http://{{ip}}">{{ip}}</A> ({{ssid}})</TD></TR>
+-  <TR><TD CLASS="LABEL">MAC Address</TD><TD>{{mac}}</TD></TR>
+-  <TR><TD CLASS="LABEL">Firmware</TD><TD>{{version}}</TD></TR>
+-  <TR><TD CLASS="LABEL">Date/Time</TD><TD>{{time}}</TD></TR>
+-  <TR><TD CLASS="LABEL">Band</TD><TD>{{band}}</TD></TR>
+-  <TR><TD CLASS="LABEL">Frequency</TD><TD>{{frequency}}{{mode}}</TD></TR>
+-  <TR><TD CLASS="LABEL">Signal Strength</TD><TD>{{rssi}}dBuV</TD></TR>
+-  <TR><TD CLASS="LABEL">Signal to Noise</TD><TD>{{snr}}dB</TD></TR>
+-  <TR><TD CLASS="LABEL">Battery Voltage</TD><TD>{{battery}}V</TD></TR>
++  <TR><TD CLASS="LABEL">IP 地址</TD><TD><A HREF="http://{{ip}}">{{ip}}</A> ({{ssid}})</TD></TR>
++  <TR><TD CLASS="LABEL">MAC 地址</TD><TD>{{mac}}</TD></TR>
++  <TR><TD CLASS="LABEL">固件</TD><TD>{{version}}</TD></TR>
++  <TR><TD CLASS="LABEL">日期时间</TD><TD>{{time}}</TD></TR>
++  <TR><TD CLASS="LABEL">波段</TD><TD>{{band}}</TD></TR>
++  <TR><TD CLASS="LABEL">频率</TD><TD>{{frequency}}{{mode}}</TD></TR>
++  <TR><TD CLASS="LABEL">信号强度</TD><TD>{{rssi}}dBuV</TD></TR>
++  <TR><TD CLASS="LABEL">信噪比</TD><TD>{{snr}}dB</TD></TR>
++  <TR><TD CLASS="LABEL">电池电压</TD><TD>{{battery}}V</TD></TR>
+ </TABLE>
+-<P CLASS="CENTER"><A HREF="/screenshot.bmp">Download screenshot</A></P>
++<P CLASS="CENTER"><A HREF="/screenshot.bmp">下载屏幕截图</A></P>
+ )HTML";
+ 
+ #endif // PAGE_STATUS_H
+diff --git a/ats-mini/PageUpdate.h b/ats-mini/PageUpdate.h
+index dcb0137..2ff2997 100644
+--- a/ats-mini/PageUpdate.h
++++ b/ats-mini/PageUpdate.h
+@@ -3,7 +3,7 @@
+ 
+ #include <Arduino.h>
+ 
+-static const char pageUpdateTitle[] PROGMEM = "ATS-Mini Update";
++static const char pageUpdateTitle[] PROGMEM = "ATS-Mini 更新";
+ 
+ static const char pageUpdate[] PROGMEM = R"HTML(<H1>{{title}}</H1>
+ {{{navigation}}}
+@@ -15,14 +15,14 @@ static const char pageUpdate[] PROGMEM = R"HTML(<H1>{{title}}</H1>
+     </FORM>
+   </TH></TR>
+   <TR><TD CLASS="CENTER">
+-    <DETAILS><SUMMARY>Manual upload</SUMMARY>
++    <DETAILS><SUMMARY>手动上传</SUMMARY>
+       <FORM METHOD="POST" ACTION="/update/upload" ENCTYPE="multipart/form-data" ONSUBMIT="this.elements.size.value=this.elements.firmware.files[0].size;this.querySelector('button').disabled=true;">
+         <!-- Size must precede the file for the first upload callback. -->
+         <INPUT TYPE="HIDDEN" NAME="size">
+-        <P><INPUT TYPE="FILE" NAME="firmware" ARIA-LABEL="Firmware file" ACCEPT=".bin" REQUIRED {{disabled}}></P>
+-        <SMALL>Use the <CODE>-ota.bin</CODE> or <CODE>ats-mini.ino.bin</CODE> for your receiver variant.</SMALL>
++        <P><INPUT TYPE="FILE" NAME="firmware" ARIA-LABEL="固件文件" ACCEPT=".bin" REQUIRED {{disabled}}></P>
++        <SMALL>请使用与您机型对应的 <CODE>-ota.bin</CODE> 或 <CODE>ats-mini.ino.bin</CODE>。</SMALL>
+         <DIV CLASS="HEADING" STYLE="padding: 0.5em; margin-top: 1em;">
+-          <BUTTON TYPE="SUBMIT" STYLE="padding: 0.5em 2em;" {{disabled}}>Upload</BUTTON>
++          <BUTTON TYPE="SUBMIT" STYLE="padding: 0.5em 2em;" {{disabled}}>上传</BUTTON>
+         </DIV>
+       </FORM>
+     </DETAILS>
+diff --git a/ats-mini/PageWiFi.h b/ats-mini/PageWiFi.h
+index 32153c9..8033ef3 100644
+--- a/ats-mini/PageWiFi.h
++++ b/ats-mini/PageWiFi.h
+@@ -7,24 +7,34 @@ static const char pageWiFiTitle[] PROGMEM = "ATS-Mini Wi-Fi";
+ 
+ static const char pageWiFi[] PROGMEM = R"HTML(<H1>{{title}}</H1>
+ {{{navigation}}}
++<TABLE COLUMNS="2">
++  <TR><TH COLSPAN="2" CLASS="HEADING">热点与连接详情</TH></TR>
++  <TR><TD CLASS="LABEL">热点名称</TD><TD>{{ap_ssid}}</TD></TR>
++  <TR><TD CLASS="LABEL">热点地址</TD><TD>{{ap_ip}}</TD></TR>
++  <TR><TD CLASS="LABEL">热点客户端</TD><TD>{{ap_clients}}</TD></TR>
++  <TR><TD CLASS="LABEL">已连接 Wi-Fi</TD><TD>{{sta_ssid}}</TD></TR>
++  <TR><TD CLASS="LABEL">本机地址</TD><TD>{{sta_ip}}</TD></TR>
++  <TR><TD CLASS="LABEL">信号强度</TD><TD>{{sta_rssi}}</TD></TR>
++  <TR><TD CLASS="LABEL">MAC 地址</TD><TD>{{mac}}</TD></TR>
++</TABLE>
+ <FORM ACTION="/wifi" METHOD="POST">
+   <TABLE COLUMNS="2">
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Connection</TH></TR>
+-    <TR><TD CLASS="LABEL">Wi-Fi Mode</TD><TD><SELECT NAME="wifimode">{{{wifi_options}}}</SELECT><BR><SMALL>Changing mode may disconnect this page. Off and Sync Only disable the web interface.</SMALL></TD></TR>
+-    <TR><TD CLASS="LABEL">Scan Hidden SSIDs</TD><TD><INPUT TYPE="CHECKBOX" NAME="wifiscanhidden" VALUE="on" {{scan_hidden}}></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Wi-Fi Network 1</TH></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">连接</TH></TR>
++    <TR><TD CLASS="LABEL">Wi-Fi 模式</TD><TD><SELECT NAME="wifimode">{{{wifi_options}}}</SELECT><BR><SMALL>切换模式可能导致本页断开；关闭与仅同步模式下无法使用 Web 界面。</SMALL></TD></TR>
++    <TR><TD CLASS="LABEL">扫描隐藏 SSID</TD><TD><INPUT TYPE="CHECKBOX" NAME="wifiscanhidden" VALUE="on" {{scan_hidden}}></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">Wi-Fi 网络 1</TH></TR>
+     <TR><TD CLASS="LABEL">SSID</TD><TD><INPUT TYPE="TEXT" NAME="wifissid1" VALUE="{{ssid1}}"></TD></TR>
+-    <TR><TD CLASS="LABEL">Password</TD><TD><INPUT TYPE="PASSWORD" NAME="wifipass1" VALUE="{{pass1}}"></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Wi-Fi Network 2</TH></TR>
++    <TR><TD CLASS="LABEL">密码</TD><TD><INPUT TYPE="PASSWORD" NAME="wifipass1" VALUE="{{pass1}}"></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">Wi-Fi 网络 2</TH></TR>
+     <TR><TD CLASS="LABEL">SSID</TD><TD><INPUT TYPE="TEXT" NAME="wifissid2" VALUE="{{ssid2}}"></TD></TR>
+-    <TR><TD CLASS="LABEL">Password</TD><TD><INPUT TYPE="PASSWORD" NAME="wifipass2" VALUE="{{pass2}}"></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">Wi-Fi Network 3</TH></TR>
++    <TR><TD CLASS="LABEL">密码</TD><TD><INPUT TYPE="PASSWORD" NAME="wifipass2" VALUE="{{pass2}}"></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">Wi-Fi 网络 3</TH></TR>
+     <TR><TD CLASS="LABEL">SSID</TD><TD><INPUT TYPE="TEXT" NAME="wifissid3" VALUE="{{ssid3}}"></TD></TR>
+-    <TR><TD CLASS="LABEL">Password</TD><TD><INPUT TYPE="PASSWORD" NAME="wifipass3" VALUE="{{pass3}}"></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING">This Web UI Login Credentials</TH></TR>
+-    <TR><TD CLASS="LABEL">Username</TD><TD><INPUT TYPE="TEXT" NAME="username" VALUE="{{username}}"></TD></TR>
+-    <TR><TD CLASS="LABEL">Password</TD><TD><INPUT TYPE="PASSWORD" NAME="password" VALUE="{{password}}"><BR><SMALL>Also used for FM-DX TCP authentication.</SMALL></TD></TR>
+-    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="Save"></TH></TR>
++    <TR><TD CLASS="LABEL">密码</TD><TD><INPUT TYPE="PASSWORD" NAME="wifipass3" VALUE="{{pass3}}"></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING">本 Web 界面登录凭据</TH></TR>
++    <TR><TD CLASS="LABEL">用户名</TD><TD><INPUT TYPE="TEXT" NAME="username" VALUE="{{username}}"></TD></TR>
++    <TR><TD CLASS="LABEL">密码</TD><TD><INPUT TYPE="PASSWORD" NAME="password" VALUE="{{password}}"><BR><SMALL>同时用于 FM-DX TCP 鉴权。</SMALL></TD></TR>
++    <TR><TH COLSPAN="2" CLASS="HEADING"><INPUT TYPE="SUBMIT" VALUE="保存"></TH></TR>
+   </TABLE>
+ </FORM>
+ )HTML";
 diff --git a/ats-mini/Storage.cpp b/ats-mini/Storage.cpp
 index 1ef7025..73f0685 100644
 --- a/ats-mini/Storage.cpp
@@ -856,6 +1301,405 @@ index 787a61e..51ed28c 100644
      shorter ? "" : RECEIVER_NAME,
      shorter ? "" : " ",
      VER_APP / 100,
+diff --git a/ats-mini/Web.cpp b/ats-mini/Web.cpp
+index bcbc9bd..3ef5f98 100644
+--- a/ats-mini/Web.cpp
++++ b/ats-mini/Web.cpp
+@@ -11,6 +11,7 @@
+ #include "BleMode.h"
+ #include "Ota.h"
+ #include "Patches.h"
++#include "Localization.h"
+ #include "PageTemplate.h"
+ #include "PageCommon.h"
+ #include "PageStatus.h"
+@@ -108,9 +109,9 @@ static struct
+ static const char *webScreenshotAcquire()
+ {
+   std::unique_lock<std::mutex> lock(screenshot.mutex);
+-  if(screenshot.bmp) return "A screenshot download is already in progress.";
++  if(screenshot.bmp) return "截图下载已在进行中。";
+   screenshot.bmp = (uint8_t *)heap_caps_malloc(BMP_FILE_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+-  if(!screenshot.bmp) return "Unable to allocate screenshot buffer.";
++  if(!screenshot.bmp) return "无法分配截图缓冲区。";
+   screenshot.state = screenshot.Pending;
+ 
+   // Yield to the main loop, but do not hold up the async web task indefinitely.
+@@ -123,7 +124,7 @@ static const char *webScreenshotAcquire()
+   }
+   if(screenshot.state == screenshot.Ready) return nullptr;
+   screenshot.release();
+-  return screenshot.state == screenshot.Pending ? "Receiver is busy. Try again." : "Unable to capture screenshot.";
++  return screenshot.state == screenshot.Pending ? "接收机忙，请稍后再试。" : "截图失败。";
+ }
+ 
+ static void webScreenshotRelease()
+@@ -286,7 +287,7 @@ void webInit()
+     if(!response)
+     {
+       webScreenshotRelease();
+-      return request->send(503, "text/plain", "Unable to start screenshot download.");
++      return request->send(503, "text/plain", "无法开始截图下载。");
+     }
+     // The server closes the connection after the response; aborts release it too.
+     request->onDisconnect(webScreenshotRelease);
+@@ -297,12 +298,12 @@ void webInit()
+ 
+   server.on("/splash.png", HTTP_GET, [] (AsyncWebServerRequest *request) {
+     if(!LittleFS.exists(SPLASH_PATH))
+-      return request->send(404, "text/plain", "Not found");
++      return request->send(404, "text/plain", "未找到");
+     request->send(LittleFS, SPLASH_PATH, "image/png");
+   });
+ 
+   server.onNotFound([] (AsyncWebServerRequest *request) {
+-    request->send(404, "text/plain", "Not found");
++    request->send(404, "text/plain", "未找到");
+   });
+ 
+   // This method saves configuration form contents
+@@ -317,7 +318,7 @@ void webInit()
+   server.on("/update", HTTP_POST, [](AsyncWebServerRequest *request) {
+     if(!webIsAuthenticated(request)) return request->requestAuthentication();
+     if(!otaRequestLatest(request->hasParam("action", true) && request->getParam("action", true)->value() == "install"))
+-      return webUpdatePage(request, {OTA_FAILED, "An update is already in progress."}, 409);
++      return webUpdatePage(request, {OTA_FAILED, "更新正在进行中。"}, 409);
+     request->redirect("/update");
+   });
+ 
+@@ -336,15 +337,15 @@ static void webUploadFirmware(AsyncWebServerRequest *request, const String &file
+   if(!index)
+   {
+     if(!filename.endsWith(".bin"))
+-      return webUpdatePage(request, {OTA_FAILED, "Select a firmware .bin file."});
++      return webUpdatePage(request, {OTA_FAILED, "请选择固件 .bin 文件。"});
+     const auto *param = request->getParam("size", true);
+-    if(!param) return webUpdatePage(request, {OTA_FAILED, "Invalid firmware size."});
++    if(!param) return webUpdatePage(request, {OTA_FAILED, "固件大小无效。"});
+     size_t imageSize = strtoul(param->value().c_str(), nullptr, 10);
+     // Round-trip the number to reject signs, whitespace, suffixes, and overflow.
+     if(!imageSize || imageSize > request->contentLength() || String(imageSize) != param->value())
+-      return webUpdatePage(request, {OTA_FAILED, "Invalid firmware size."});
++      return webUpdatePage(request, {OTA_FAILED, "固件大小无效。"});
+     if(!otaBegin(imageSize))
+-      return webUpdatePage(request, {OTA_FAILED, "An update is already in progress."}, 409);
++      return webUpdatePage(request, {OTA_FAILED, "更新正在进行中。"}, 409);
+     request->client()->setRxTimeout(15);
+     request->onDisconnect([]() { otaEndUpload(); });
+   }
+@@ -357,7 +358,7 @@ static void webUploadFirmwareComplete(AsyncWebServerRequest *request)
+   if(!webIsAuthenticated(request)) return request->requestAuthentication();
+   if(request->getResponse()) return; // Preserve an upload error queued above.
+   if(!request->hasParam("firmware", true, true))
+-    return webUpdatePage(request, {OTA_FAILED, "No complete firmware uploaded."});
++    return webUpdatePage(request, {OTA_FAILED, "没有收到完整的固件。"});
+   otaFinish();
+   webUpdatePage(request);
+ }
+@@ -457,7 +458,7 @@ void webSetConfig(AsyncWebServerRequest *request)
+   int utcOffset, themeIndex;
+   int ampClass = -1;
+   if(request->hasParam("ampclass", true) && !webConfigNumber(request, "ampclass", ampClass, ampClassFixedD ? 1 : 0, 1))
+-    return request->send(400, "text/plain", "Invalid amplifier class.");
++    return request->send(400, "text/plain", "功放类型无效。");
+ 
+   if(!webConfigNumber(request, "uilayout", layout, 0, getTotalUILayouts() - 1) ||
+      !webConfigNumber(request, "fmregion", region, 0, getTotalFMRegions() - 1) ||
+@@ -474,11 +475,11 @@ void webSetConfig(AsyncWebServerRequest *request)
+      !webConfigNumber(request, "rds", rds, 0, getTotalRDSModes() - 1) ||
+      !webConfigNumber(request, "utcoffset", utcOffset, 0, getTotalUTCOffsets() - 1) ||
+      !webConfigNumber(request, "theme", themeIndex, 0, getTotalThemes() - 1))
+-    return request->send(400, "text/plain", "Invalid configuration value. Reload the Config page and try again.");
++    return request->send(400, "text/plain", "配置值无效，请刷新配置页后重试。");
+ 
+   auto *nameParam = request->getParam("receivername", true);
+   if(nameParam && !receiverNameValid(nameParam->value()))
+-    return request->send(400, "text/plain", "Use up to 16 ASCII letters, digits, spaces or hyphens for the receiver name. Start and end with a letter or digit.");
++    return request->send(400, "text/plain", "接收机名称只能用 16 个以内的 ASCII 字母、数字、空格或连字符，且首尾须为字母或数字。");
+ 
+   float factor = 0; // Preserve the current or pending factor on an ordinary save.
+   if(request->hasParam("batteryvoltage", true))
+@@ -491,10 +492,10 @@ void webSetConfig(AsyncWebServerRequest *request)
+       double volts = strtod(value.c_str(), &end);
+       if(errno == ERANGE || end != value.c_str() + value.length() ||
+          !(volts == 0 || (volts >= 3.0 && volts <= 4.2)))
+-        return request->send(400, "text/plain", "Enter 3.00 to 4.20 V to calibrate or 0 to restore the default.");
++        return request->send(400, "text/plain", "校准请填 3.00–4.20 V，填 0 恢复默认。");
+       factor = volts == 0 ? DEFAULT_BATTERY_FACTOR : batteryCalibrationFactor(volts);
+       if(!factor)
+-        return request->send(400, "text/plain", "Battery ADC reading is out of range.");
++        return request->send(400, "text/plain", "电池 ADC 读数超出范围。");
+     }
+   }
+ 
+@@ -507,7 +508,7 @@ void webSetConfig(AsyncWebServerRequest *request)
+     if(dateTime != "")
+     {
+       if(!webParseUTCDateTime(dateTime, &epoch))
+-        return request->send(400, "text/plain", "Date/time must use the YYYY-mm-dd HH:MM:SS format and contain a valid UTC date and time.");
++        return request->send(400, "text/plain", "日期时间须使用 YYYY-mm-dd HH:MM:SS 格式，且为有效的 UTC 时间。");
+       setClock = true;
+     }
+   }
+@@ -519,13 +520,13 @@ void webSetConfig(AsyncWebServerRequest *request)
+   {
+     SplashUploadState *state = static_cast<SplashUploadState *>(request->_tempObject);
+     if(state && state->tooLarge)
+-      return request->send(413, "text/plain", "The splash image must not exceed 512 KB.");
++      return request->send(413, "text/plain", "开机画面不得超过 512 KB。");
+ 
+     if(!upload->value().endsWith(".png"))
+-      return request->send(400, "text/plain", "The splash image filename must end in .png.");
++      return request->send(400, "text/plain", "开机画面文件名必须以 .png 结尾。");
+ 
+     if(!LittleFS.exists(SPLASH_TEMP_PATH))
+-      return request->send(500, "text/plain", "The splash image could not be stored.");
++      return request->send(500, "text/plain", "开机画面保存失败。");
+ 
+     String error = splashValidate();
+     if(!error.isEmpty())
+@@ -533,12 +534,12 @@ void webSetConfig(AsyncWebServerRequest *request)
+   }
+ 
+   if(nameParam && !prefsSaveReceiverName(nameParam->value()))
+-    return request->send(500, "text/plain", "Could not save the receiver name.");
++    return request->send(500, "text/plain", "接收机名称保存失败。");
+ 
+   if((deleteSplash && LittleFS.exists(SPLASH_PATH) && !LittleFS.remove(SPLASH_PATH)) ||
+      (installSplash && !LittleFS.rename(SPLASH_TEMP_PATH, SPLASH_PATH)))
+   {
+-    String error = deleteSplash? "The splash image could not be deleted." : "The splash image could not be installed.";
++    String error = deleteSplash? "开机画面删除失败。" : "开机画面写入失败。";
+     if(nameParam) error += " The receiver name was saved.";
+     error += " Other settings were not applied.";
+     return request->send(500, "text/plain", error);
+@@ -584,7 +585,7 @@ static void webSetWiFi(AsyncWebServerRequest *request)
+ 
+   int wifiMode;
+   if(!webConfigNumber(request, "wifimode", wifiMode, 0, getTotalWiFiModes() - 1))
+-    return request->send(400, "text/plain", "Invalid Wi-Fi mode.");
++    return request->send(400, "text/plain", "Wi-Fi 模式无效。");
+ 
+   prefs.begin("network", false, STORAGE_PARTITION);
+ 
+@@ -628,8 +629,8 @@ static void webSetWiFi(AsyncWebServerRequest *request)
+   {
+     // Finish the response before switching off or reconfiguring its network.
+     AsyncWebServerResponse *response = request->beginResponse(200, "text/plain",
+-      "Settings saved. Wi-Fi mode is changing. Reconnect to the receiver if needed. "
+-      "Off and Sync Only do not provide a web interface.");
++      "设置已保存，Wi-Fi 模式正在切换；需要时请重新连接接收机。"
++      "关闭与仅同步模式不提供 Web 界面。");
+     response->addHeader("Connection", "close");
+     request->onDisconnect([wifiMode]() { pendingWiFiMode.store(wifiMode); });
+     request->send(response);
+@@ -688,7 +689,7 @@ static const String webRadioPage()
+ {
+   String ip = "";
+   String ssid = "";
+-  String receiverTime = "Not synchronized";
++  String receiverTime = "未校时";
+   int offsetMinutes = getCurrentUTCOffset() * 15;
+   int offsetMagnitude = abs(offsetMinutes);
+   char utcOffset[10];
+@@ -743,7 +744,7 @@ static void webSetMemories(AsyncWebServerRequest *request)
+ 
+   // Validate a complete replacement before modifying any live slots.
+   Memory *pending = static_cast<Memory *>(ps_calloc(getTotalMemories(), sizeof(Memory)));
+-  if(!pending) return request->send(503, "text/plain", "Not enough memory to save the slots.");
++  if(!pending) return request->send(503, "text/plain", "内存不足，无法保存存储位。");
+   const char *error = nullptr;
+   int slot = 0;
+   for(; slot<getTotalMemories() ; slot++)
+@@ -755,28 +756,28 @@ static void webSetMemories(AsyncWebServerRequest *request)
+     const auto *mode = request->getParam("mode" + suffix, true);
+     if(!name || !band || !freq || !mode)
+     {
+-      error = "Missing slot fields.";
++      error = "存储位字段缺失。";
+       break;
+     }
+ 
+     Memory &mem = pending[slot];
+     const String &label = name->value();
+-    if(label.length() >= sizeof(mem.name)) error = "Names must be at most 9 characters.";
++    if(label.length() >= sizeof(mem.name)) error = "名称最多 9 个字符。";
+     for(size_t i=0 ; !error && i<label.length() ; i++)
+       if((uint8_t)label[i]<0x20 || (uint8_t)label[i]>0x7e)
+-        error = "Names must contain printable ASCII characters.";
++        error = "名称只能使用可打印 ASCII 字符。";
+     if(error) break;
+     memcpy(mem.name, label.c_str(), label.length());
+ 
+     const String &number = freq->value();
+-    if(!number.length() || number.length()>10) error = "Invalid frequency in Hz.";
++    if(!number.length() || number.length()>10) error = "频率（Hz）无效。";
+     uint64_t hz = 0;
+     for(size_t i=0 ; !error && i<number.length() ; i++)
+     {
+-      if(number[i]<'0' || number[i]>'9') error = "Invalid frequency in Hz.";
++      if(number[i]<'0' || number[i]>'9') error = "频率（Hz）无效。";
+       else hz = hz * 10 + number[i] - '0';
+     }
+-    if(hz>UINT32_MAX) error = "Frequency is out of range.";
++    if(hz>UINT32_MAX) error = "频率超出范围。";
+     if(error) break;
+     mem.freq = hz;
+ 
+@@ -788,7 +789,7 @@ static void webSetMemories(AsyncWebServerRequest *request)
+         if(mode->value() == bandModeDesc[i]) mem.mode = i;
+       if(mem.mode == 0xff)
+       {
+-        error = "Unknown mode.";
++        error = "未知模式。";
+         break;
+       }
+     }
+@@ -807,7 +808,7 @@ static void webSetMemories(AsyncWebServerRequest *request)
+       if(!mem.freq && !band->value().length()) mem.band = 0;
+       else
+       {
+-        error = "Frequency or mode does not match the band.";
++        error = "频率或模式与所选波段不匹配。";
+         break;
+       }
+     }
+@@ -875,7 +876,7 @@ static void webConfigOptions(String &out, const char *const *labels, int count,
+   for(int index = 0; index < count; index++)
+   {
+     pageAppend(out, pageConfigThemeOption, {
+-      {"value", String(index)}, {"selected", index==selected? "SELECTED" : ""}, {"label", labels[index]}
++      {"value", String(index)}, {"selected", index==selected? "SELECTED" : ""}, {"label", zhTextForce(labels[index])}
+     });
+   }
+ }
+@@ -920,7 +921,7 @@ const String webConfigPage()
+   String nameNotice;
+   if(nextName != receiverName)
+   {
+-    nameNotice = "After restart, open " + receiverHostname(nextName) + ".local.";
++    nameNotice = "重启后请访问 " + receiverHostname(nextName) + ".local。";
+     if(wifiModeIdx == NET_AP_ONLY || wifiModeIdx == NET_AP_CONNECT)
+       nameNotice += " Wi-Fi access point: " + nextName + ".";
+   }
+@@ -993,7 +994,7 @@ const String webConfigPage()
+     }},
+     {"splash", [](String &out) {
+       if(LittleFS.exists(SPLASH_PATH)) pageAppend(out, pageSplash, {{"version", String(millis())}});
+-      else out += "Not installed";
++      else out += "未安装";
+     }}
+   });
+ }
+@@ -1010,11 +1011,27 @@ static const String webWiFiPage()
+   bool scanHidden = prefs.getBool("wifiscanhidden", false);
+   prefs.end();
+ 
++  // Access point and station details so the page answers "what is my hotspot
++  // called / what address did I get" without opening the router.
++  String accessPointSSID = WiFi.softAPSSID();
++  if(!accessPointSSID.length()) accessPointSSID = receiverName;
++  const bool stationUp = WiFi.status() == WL_CONNECTED;
++  String accessPointAddress = WiFi.softAPIP().toString();
++  if(accessPointAddress == "0.0.0.0") accessPointAddress = "-";
++  String stationSSID = stationUp? WiFi.SSID() : String("-");
++  String stationAddress = stationUp? WiFi.localIP().toString() : String("-");
++  String stationSignal = stationUp? String(WiFi.RSSI()) + " dBm" : String("-");
++  String accessPointClients = String(WiFi.softAPgetStationNum());
++
+   return webPage(pageWiFi, pageWiFiTitle, {
+     {"title", pageWiFiTitle},
+     {"username", loginUsername}, {"password", loginPassword},
+     {"ssid1", ssid1}, {"pass1", pass1}, {"ssid2", ssid2}, {"pass2", pass2},
+-    {"ssid3", ssid3}, {"pass3", pass3}, {"scan_hidden", scanHidden? "CHECKED" : ""}
++    {"ssid3", ssid3}, {"pass3", pass3}, {"scan_hidden", scanHidden? "CHECKED" : ""},
++    {"ap_ssid", accessPointSSID}, {"ap_ip", accessPointAddress},
++    {"ap_clients", accessPointClients},
++    {"sta_ssid", stationSSID}, {"sta_ip", stationAddress},
++    {"sta_rssi", stationSignal}, {"mac", String(getMACAddress())}
+   }, {
+     {"navigation", [](String &out) { webNavigation(out, "/wifi"); }},
+     {"wifi_options", [](String &out) {
+@@ -1033,9 +1050,9 @@ static void webUpdatePage(AsyncWebServerRequest *request, const OtaStatus &statu
+   const char *refresh = complete? pageUpdateComplete : busy? pageUpdateBusy : "";
+   const String page = webPage(pageUpdate, pageUpdateTitle, {
+     {"title", pageUpdateTitle},
+-    {"message", status.message},
++    {"message", zhTextForce(status.message)},
+     {"action", available? "install" : "check"}, {"disabled", busy || complete? "DISABLED" : ""},
+-    {"button", available? "Update" : "Check for updates"}, {"refresh", refresh}
++    {"button", available? "更新" : "检查更新"}, {"refresh", refresh}
+   }, {
+     {"navigation", [](String &out) { webNavigation(out, "/update"); }}
+   });
+@@ -1059,7 +1076,7 @@ static PatchUpload *webPatchBegin(AsyncWebServerRequest *request)
+   });
+   if(!request->hasParam("slot", true) || !request->hasParam("action", true))
+   {
+-    state->error = "Missing patch slot or action.";
++    state->error = "缺少补丁槽位或操作。";
+     return state;
+   }
+   String slot = request->getParam("slot", true)->value();
+@@ -1067,7 +1084,7 @@ static PatchUpload *webPatchBegin(AsyncWebServerRequest *request)
+   if(slot.length() != 1 || slot[0] < '0' || slot[0] > '3' ||
+      action != "upload")
+   {
+-    state->error = "Invalid patch slot or action.";
++    state->error = "补丁槽位或操作无效。";
+     return state;
+   }
+   uint8_t mode = PATCH_MODE_COUNT;
+@@ -1084,7 +1101,7 @@ static void webUploadPatch(AsyncWebServerRequest *request, const String &filenam
+   if(!webIsAuthenticated(request) || request->getResponse()) return;
+   if(filename.isEmpty() && index == 0 && len == 0 && final) return;
+   PatchUpload *state = webPatchBegin(request);
+-  if(!state) return request->send(503, "text/plain", "Not enough memory to process the patch set.");
++  if(!state) return request->send(503, "text/plain", "内存不足，无法处理补丁集。");
+   if(state->error) return;
+   if(index == 0)
+   {
+@@ -1092,7 +1109,7 @@ static void webUploadPatch(AsyncWebServerRequest *request, const String &filenam
+     extension.toLowerCase();
+     if(!extension.endsWith(".bin"))
+     {
+-      state->error = "Upload exactly one .bin patch file.";
++      state->error = "一次只能上传一个 .bin 补丁文件。";
+       return;
+     }
+   }
+@@ -1110,12 +1127,12 @@ static void webPatchesComplete(AsyncWebServerRequest *request)
+     if(state)
+     {
+       // Discard any uploaded file and release its reservation before deletion.
+-      state->error = "Upload discarded.";
++      state->error = "上传已丢弃。";
+       state->finish();
+     }
+     const char *error = nullptr;
+     String slot = request->hasParam("slot", true)? request->getParam("slot", true)->value() : "";
+-    if(slot.length() != 1 || slot[0] < '1' || slot[0] > '3') error = "Invalid patch slot.";
++    if(slot.length() != 1 || slot[0] < '1' || slot[0] > '3') error = "补丁槽位无效。";
+     else patchesDelete(slot[0] - '0', error);
+     if(error) return request->send(400, "text/plain", error);
+     return request->redirect("/patches");
+@@ -1123,13 +1140,13 @@ static void webPatchesComplete(AsyncWebServerRequest *request)
+   if(!request->_tempObject)
+   {
+     if(!request->hasParam("slot", true) || !request->hasParam("action", true))
+-      return request->send(400, "text/plain", "Missing patch slot or action.");
++      return request->send(400, "text/plain", "缺少补丁槽位或操作。");
+     String slot = request->getParam("slot", true)->value();
+     String action = request->getParam("action", true)->value();
+     const char *error = nullptr;
+-    if(slot.length() != 1 || slot[0] < '0' || slot[0] > '3') error = "Invalid patch slot.";
++    if(slot.length() != 1 || slot[0] < '0' || slot[0] > '3') error = "补丁槽位无效。";
+     else if(action == "select") patchesRequestSelection(slot[0] - '0', error);
+-    else error = "Upload one complete .bin patch.";
++    else error = "请上传完整的 .bin 补丁。";
+     if(error) return request->send(400, "text/plain", error);
+     return request->redirect("/patches");
+   }
 diff --git a/ats-mini/ats-mini.ino b/ats-mini/ats-mini.ino
 index 694f988..bcfe10c 100644
 --- a/ats-mini/ats-mini.ino
