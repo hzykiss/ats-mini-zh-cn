@@ -96,13 +96,16 @@ CI 已经按这个规则命名，并用 `tools/check-ota-metadata.py` 校验 tag
 对应上游 v2.50 基线）。每次发版把 `VER_APP` 递增（302 → `v3.02`），保证大于已装版本；
 不要退回上游的 2.xx，否则设备永远认为“已是最新”。
 
-> ⚠️ **私有仓库的限制**：GitHub 私有仓库的 Release 匿名取不到（设备没有 token）。
-> 仓库保持私有时，“检查更新”只会报「找不到最新版本。」（不会误刷英文），
-> 想真正用 OTA 两条路：① 仓库改公开（`gh repo edit --visibility public`）；
-> ② 建一个**只放二进制**的公开仓库，设 CI 变量 `RELEASE_REPO`（例如
-> `hzykiss/ats-mini-zh-cn-releases`）+ 密钥 `RELEASE_TOKEN`（对该仓库有 contents:write），
-> 并用 `OTA_BASE_URL=https://github.com/<那个仓库>` 编译（或直接改 `Common.h` 里那一行）。
-> 改用别的发布源时记得它就是这里编译进去的那串地址。
+> **仓库已公开**（2026-12-13），所以设备可以匿名走完 OTA 全链，已实测：
+> `HEAD /releases/latest` → 302 `/releases/tag/v3.01` → 资源
+> `ats-mini-v3.01-ospi-ota.bin` 匿名下载 200（2,708,704 字节，元数据 v3.01/ospi）。
+>
+> 如果以后要重新私有化：私有仓库的 Release 匿名取不到（设备没有 token），
+> “检查更新”只会报「找不到最新版本。」（不会误刷英文）。那时两条路：
+> ① 仓库改回公开（`gh repo edit --visibility public`）；② 建一个**只放二进制**的公开仓库，
+> 设 CI 变量 `RELEASE_REPO`（如 `hzykiss/ats-mini-zh-cn-releases`）+ 密钥 `RELEASE_TOKEN`
+> （对该仓库有 contents:write），并用 `OTA_BASE_URL=https://github.com/<那个仓库>` 编译
+> （或直接改 `Common.h` 里那一行）。换发布源时记得它就是编译进固件的那串地址。
 
 ## 自动构建（GitHub Actions）
 
@@ -241,9 +244,9 @@ Web 界面固定中文，不跟随设备的「设置 → 语言」开关（页�
 - 若上游把某个字符串改成运行时拼接（原先的固定串消失），该条会回退英文；
   动态串（`Memory 01`、`Failed: …`、OTA 进度等）在 `Localization.cpp` 里按前缀规则处理。
 - 翻译表未命中的串一律显示英文，不会崩。
-- 更新源已指向本仓库；私有仓库的 Release 设备取不到（见「固件更新（OTA）」一节的说明），
-  这时“检查更新”只会提示找不到最新版本，不会误刷成英文。
-- 汉化版版本号是独立版本线（v3.00 起，显示 `v3.00-zh`），与上游 v2.xx 不同；这是为了让
+- 更新源已指向本仓库（公开），设备可直接 OTA；万一仓库变回私有，
+  “检查更新”只会提示找不到最新版本，不会误刷成英文。
+- 汉化版版本号是独立版本线（v3.01 起，显示 `v3.01-zh`），与上游 v2.xx 不同；这是为了让
   设备能区分“已装版本”和“我们的新发布”，并不是上游版本。
 
 ## 许可
