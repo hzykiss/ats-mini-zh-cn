@@ -67,7 +67,7 @@ jobs:
           [ ${#patches[@]} -gt 0 ] || { echo "no patches found"; exit 1; }
           for p in "${patches[@]}"; do
             echo "applying $p"
-            git -C upstream apply --whitespace=nowarn "$p"
+            git -C upstream apply --whitespace=nowarn "$PWD/$p"   # -C 会改变相对路径基准
           done
 
       - name: Override OTA source
