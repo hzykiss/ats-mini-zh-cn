@@ -15,7 +15,9 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-REF=${REF:-main}
+# 默认跟随 upstream.ref 里钉住的上游基线（和 CI 一致）；也可 REF=tag 覆盖。
+default_ref="$(awk '!/^[[:space:]]*#/ && NF { ref=$1 } END { print ref }' "$here/upstream.ref" 2>/dev/null)"
+REF=${REF:-${default_ref:-main}}
 WORK=${WORK:-$here/work}
 SRC=$WORK/ats-mini
 DIST=${DIST:-$here/dist}

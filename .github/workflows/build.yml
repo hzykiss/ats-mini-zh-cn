@@ -49,7 +49,9 @@ jobs:
         id: upstream
         run: |
           ref="${{ github.event.inputs.upstream_ref }}"
-          [ -n "$ref" ] || ref="$(tr -d '\r\n' < upstream.ref)"
+          # upstream.ref 允许 # 注释行；取最后一个非注释 token，避免注释里的反引号被执行。
+          [ -n "$ref" ] || ref="$(awk '!/^[[:space:]]*#/ && NF { ref=$1 } END { print ref }' upstream.ref)"
+          [ -n "$ref" ] || { echo "upstream.ref 里没有 ref"; exit 1; }
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "upstream ref: $ref"
 
@@ -172,7 +174,7 @@ jobs:
             echo "::warning::发布在私有仓库，设备端“检查更新”无法匿名下载；"\
                  "请设 vars.RELEASE_REPO + secrets.RELEASE_TOKEN，或把仓库改为公开。"
           fi
-          upstream_ref="$(tr -d '\r\n' < upstream.ref)"
+          upstream_ref="$(awk '!/^[[:space:]]*#/ && NF { ref=$1 } END { print ref }' upstream.ref)"
           notes=$(cat <<EOF
           ATS-Mini 简体中文固件 ${tag}（基于上游 ${upstream_ref}）。
 
