@@ -1,5 +1,5 @@
 diff --git a/ats-mini/Common.h b/ats-mini/Common.h
-index ef9488f..6041387 100644
+index ef9488f..db35dfa 100644
 --- a/ats-mini/Common.h
 +++ b/ats-mini/Common.h
 @@ -4,6 +4,7 @@
@@ -25,7 +25,7 @@ index ef9488f..6041387 100644
  #define AUTHORS_LINE4  "Marat Fayzullin"
  
 -#define VER_APP        250  // Firmware version
-+#define VER_APP        302  // Firmware version (zh fork; OTA 需要大于已装版本才能提示更新)
++#define VER_APP        303  // Firmware version (zh fork; OTA 需要大于已装版本才能提示更新)
  #define VER_OTA          1  // OTA compatibility; bump when a full USB flash is required
  #define VER_SETTINGS    71  // Settings version
  #define VER_MEMORIES    71  // Memories version
@@ -684,7 +684,7 @@ index 75a3e56..d3fb5d5 100644
  	BlePeripheral.cpp BleUartPeripheral.cpp \
  	BleCentral.cpp BleHidCentral.cpp \
 diff --git a/ats-mini/Menu.cpp b/ats-mini/Menu.cpp
-index da4f00a..d73f08b 100644
+index da4f00a..e61ba1d 100644
 --- a/ats-mini/Menu.cpp
 +++ b/ats-mini/Menu.cpp
 @@ -10,6 +10,7 @@
@@ -825,7 +825,7 @@ index da4f00a..d73f08b 100644
      case CMD_OFFTIMER:
        if(shortPress)
        {
-@@ -1679,6 +1697,51 @@ static void drawMenu(int x, int y)
+@@ -1679,6 +1697,54 @@ static void drawMenu(int x, int y)
    }
  }
  
@@ -872,12 +872,15 @@ index da4f00a..d73f08b 100644
 +
 +  spr.setTextColor(TH.text_muted);
 +  spr.drawString("Click to exit", 2, 148, FONT_SMALL);
++
++  // 整屏页面必须自己推屏（drawScreen 的 pushSprite 在早退之后不会执行）
++  spr.pushSprite(0, 0);
 +}
 +
  static void drawSettings(int x, int y)
  {
    drawCommon("Settings", x, y, true);
-@@ -1879,6 +1942,24 @@ static void drawUILayout(int x, int y)
+@@ -1879,6 +1945,24 @@ static void drawUILayout(int x, int y)
    }
  }
  
@@ -902,7 +905,7 @@ index da4f00a..d73f08b 100644
  static void drawRDSMode(int x, int y)
  {
    drawCommon(settings[MENU_RDS], x, y, true);
-@@ -2334,6 +2415,7 @@ void drawSideBar(uint16_t cmd, int x, int y)
+@@ -2334,6 +2418,7 @@ void drawSideBar(uint16_t cmd, int x, int y)
      case CMD_SCAN:       drawScan(x, y);       break;
      case CMD_BAND:       drawBand(x, y);       break;
      case CMD_BANDWIDTH:  drawBandwidth(x, y);  break;
